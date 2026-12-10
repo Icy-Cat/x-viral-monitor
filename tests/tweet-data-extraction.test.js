@@ -391,3 +391,362 @@ it('replaces a stale velocity badge when a reused article now resolves to anothe
   expect(article.getAttribute('data-xvm-scored-id')).toBe('2081751375822856669');
   expect(insertedBadges).toHaveLength(1);
 });
+
+it('extracts metrics and snowflake timestamp from new X article DOM without data-testid or time tag', () => {
+  const domDataStart = source.indexOf('function getTweetDataForArticle(');
+  const domDataEnd = source.indexOf('\n// === Tooltip Container', domDataStart);
+  const tweetDataStore = new Map();
+  const article = {
+    tagName: 'ARTICLE',
+    getAttribute: () => null,
+    parentElement: { closest: () => null },
+    querySelectorAll(selector) {
+      const bySelector = {
+        'a[href*="/status/2130918866859782230/analytics"]': [analytics],
+        '[data-engagement-action="reply"] button': [reply],
+        '[data-engagement-action="retweet"] button': [retweet],
+        '[data-engagement-action="like"] button': [like],
+        '[role="group"]': [group],
+        'div[dir="auto"][lang]': [tweetText],
+        'a[href*="/status/2130918866859782230"]': [statusLink, analytics],
+      };
+      return bySelector[selector] || [];
+    },
+  };
+  const own = (attributes = {}) => ({
+    closest: () => article,
+    getAttribute: (name) => attributes[name] ?? null,
+    textContent: attributes.textContent || '',
+  });
+  const analytics = own({
+    href: 'https://x.com/AdrianPunk115/status/2130918866859782230/analytics',
+    'aria-label': '987 次观看. 查看帖子分析',
+  });
+  const reply = own({ 'aria-label': '2 条回复。回复' });
+  const retweet = own({ 'aria-label': '0 次转帖。转帖' });
+  const like = own({ 'aria-label': '4 次点赞。点赞' });
+  const group = own({ 'aria-label': '2 回复、4 点赞、7 书签、987 次观看' });
+  const tweetText = own({ textContent: 'new x layout tweet' });
+  const statusLink = own({ href: 'https://x.com/AdrianPunk115/status/2130918866859782230' });
+
+  const getTweetDataForArticle = Function(
+    'tweetDataStore',
+    `${source.slice(domDataStart, domDataEnd)}; return getTweetDataForArticle;`,
+  )(tweetDataStore);
+
+  const data = getTweetDataForArticle(article, '2130918866859782230');
+
+  expect(data).toMatchObject({
+    id: '2130918866859782230',
+    screenName: 'AdrianPunk115',
+    views: 987,
+    likes: 4,
+    retweets: 0,
+    replies: 2,
+    bookmarks: 7,
+    createdAt: '2026-12-10T06:53:43.074Z',
+    text: 'new x layout tweet',
+  });
+  expect(tweetDataStore.get('2130918866859782230')).toBe(data);
+});
+
+it('keeps returning null for uncached legacy top-level tweets', () => {
+  const domDataStart = source.indexOf('function getTweetDataForArticle(');
+  const domDataEnd = source.indexOf('\n// === Tooltip Container', domDataStart);
+  const tweetDataStore = new Map();
+  const legacyArticle = {
+    getAttribute: (name) => (name === 'data-testid' ? 'tweet' : null),
+    parentElement: { closest: () => null },
+    querySelectorAll: () => [],
+  };
+  const getTweetDataForArticle = Function(
+    'tweetDataStore',
+    `${source.slice(domDataStart, domDataEnd)}; return getTweetDataForArticle;`,
+  )(tweetDataStore);
+
+  expect(getTweetDataForArticle(legacyArticle, '2130918866859782230')).toBeNull();
+});
+
+it('mounts a velocity badge into the new X article headerRow using .x-middot-group and xds-menu-trigger', () => {
+  let insertedBadge = null;
+  let insertedBefore = null;
+  const actionsSlot = {};
+  const headerRow = {
+    children: [{}, actionsSlot],
+    lastElementChild: actionsSlot,
+    parentElement: null,
+    contains: (node) => node === middotGroup || node === headerMenuBtn,
+    insertBefore: (badge, ref) => {
+      insertedBadge = badge;
+      insertedBefore = ref;
+    },
+  };
+  const middotGroup = {
+    parentElement: headerRow,
+    closest: () => article,
+  };
+  const headerMenuBtn = {
+    parentElement: actionsSlot,
+    closest: (selector) => (selector === '[role="group"]' ? null : article),
+  };
+  const actionBarMenuBtn = {
+    parentElement: {},
+    closest: (selector) => (selector === '[role="group"]' ? {} : article),
+  };
+  actionsSlot.parentElement = headerRow;
+  const article = {
+    tagName: 'ARTICLE',
+    getAttribute: () => null,
+    hasAttribute: () => false,
+    setAttribute() {},
+    querySelector: (selector) => (selector.includes('.x-middot-group') ? middotGroup : null),
+    querySelectorAll(selector) {
+      if (selector === '.x-middot-group') return [middotGroup];
+      if (selector === 'button[data-slot="xds-menu-trigger"]') return [headerMenuBtn, actionBarMenuBtn];
+      return [];
+    },
+  };
+  headerRow.parentElement = article;
+  const document = {
+    querySelectorAll: () => [article],
+    createElement: () => ({ dataset: {}, addEventListener() {} }),
+  };
+  const tweetDataStore = new Map([['2128805551626981833', {
+    views: 213945,
+    likes: 863,
+    retweets: 182,
+    replies: 78,
+    bookmarks: 2016,
+    createdAt: '2026-12-04T10:56:09.459Z',
+  }]]);
+  const renderBadges = Function(
+    'document',
+    'tweetDataStore',
+    'getComputedStyle',
+    `
+      const velocityThresholds = { trending: 1000, viral: 10000 };
+      const leaderboardEnabled = false;
+      const getTweetIdFromArticle = () => '2128805551626981833';
+      const getTweetDataForArticle = (_article, id) => tweetDataStore.get(id);
+      const computeScore = () => ({ velocity: 1496, score: 68 });
+      const formatVelocity = (v) => v + '';
+      const i18n = (key) => key;
+      const getTooltip = () => ({ contains: () => false, style: {} });
+      const hideTooltip = () => {};
+      const renderBookmarkTimelineBadges = () => {};
+      const renderBookmarkCounts = () => {};
+      const renderLeaderboard = () => {};
+      ${renderBadgesSource}
+      return renderBadges;
+    `,
+  )(document, tweetDataStore, (node) => ({
+    display: node === headerRow ? 'flex' : 'block',
+    flexDirection: node === headerRow ? 'row' : 'column',
+  }));
+
+  renderBadges();
+
+  expect(insertedBadge?.dataset).toMatchObject({ velocity: '1496' });
+  expect(insertedBefore).toBe(actionsSlot);
+});
+
+it('prefers the new X header status link over body status links when analytics link is absent', () => {
+  const tweetDataStore = new Map([
+    ['2060731853171224908', {}],
+  ]);
+  const article = {};
+  const headerStatusLink = {
+    getAttribute: () => 'https://x.com/icycat/status/2061474874049306666',
+    closest: () => article,
+  };
+  const bodyStatusLink = {
+    getAttribute: () => 'https://x.com/lngkximo/status/2060731853171224908',
+    closest: () => article,
+  };
+  article.querySelectorAll = (selector) => {
+    if (selector === '[data-testid="User-Name"] a[href*="/status/"], .x-middot-group a[href*="/status/"]') return [headerStatusLink];
+    if (selector === 'a[href*="/status/"]') return [headerStatusLink, bodyStatusLink];
+    return [];
+  };
+  const getTweetIdFromArticle = Function(
+    'tweetDataStore',
+    `${getTweetIdFromArticleSource}; return getTweetIdFromArticle;`,
+  )(tweetDataStore);
+
+  expect(getTweetIdFromArticle(article)).toBe('2061474874049306666');
+});
+
+it('extracts both outer tweet and quoted_status_result independently without mixing metrics', () => {
+  const { scanForTweets, tweetDataStore } = Function(
+    'buildArticleMarkdown',
+    `
+      const tweetDataStore = new Map();
+      function renderBadges() {}
+      ${scanForTweetsSource}
+      ${source.slice(start, end)}
+      return { scanForTweets, tweetDataStore };
+    `,
+  )(() => '');
+
+  const response = {
+    tweet_results: {
+      result: {
+        legacy: {
+          id_str: '2130964692969668808',
+          full_text: 'outer quote comment',
+          created_at: 'Thu Dec 10 09:55:48 +0000 2026',
+        },
+        views: { state: 'EnabledWithCount', count: '27' },
+        quoted_status_result: {
+          result: {
+            legacy: {
+              id_str: '2061474874049306666',
+              full_text: 'inner quoted post',
+              created_at: 'Mon Jun 01 15:48:04 +0000 2026',
+            },
+            views: { state: 'EnabledWithCount', count: '540000' },
+          },
+        },
+      },
+    },
+  };
+
+  scanForTweets(response);
+
+  expect(tweetDataStore.get('2130964692969668808')).toMatchObject({
+    id: '2130964692969668808',
+    views: 27,
+    createdAt: 'Thu Dec 10 09:55:48 +0000 2026',
+  });
+  expect(tweetDataStore.get('2061474874049306666')).toMatchObject({
+    id: '2061474874049306666',
+    views: 540000,
+    createdAt: 'Mon Jun 01 15:48:04 +0000 2026',
+  });
+});
+
+it('ignores mismatched nested time tags and falls back to snowflake timestamp for the target tweetId', () => {
+  const domDataStart = source.indexOf('function getTweetDataForArticle(');
+  const domDataEnd = source.indexOf('\n// === Tooltip Container', domDataStart);
+  const tweetDataStore = new Map();
+  const article = {
+    tagName: 'ARTICLE',
+    getAttribute: () => null,
+    parentElement: { closest: () => null },
+    querySelectorAll(selector) {
+      const bySelector = {
+        'time[datetime]': [mismatchedTime],
+        'a[href*="/status/2130964692969668808/analytics"]': [analytics],
+        'a[href*="/status/2130964692969668808"]': [analytics],
+      };
+      return bySelector[selector] || [];
+    },
+  };
+  const mismatchedTime = {
+    closest: (sel) => (sel === 'a[href*="/status/"]'
+      ? { getAttribute: () => '/icycat/status/2061474874049306666' }
+      : article),
+    getAttribute: (name) => (name === 'datetime' ? '2026-06-01T15:48:04.000Z' : null),
+  };
+  const analytics = {
+    closest: () => article,
+    getAttribute: (name) => ({
+      href: 'https://x.com/AdrianPunk115/status/2130964692969668808/analytics',
+      'aria-label': '27 次观看. 查看帖子分析',
+    }[name] ?? null),
+  };
+
+  const getTweetDataForArticle = Function(
+    'tweetDataStore',
+    `${source.slice(domDataStart, domDataEnd)}; return getTweetDataForArticle;`,
+  )(tweetDataStore);
+
+  const data = getTweetDataForArticle(article, '2130964692969668808');
+  expect(data).toMatchObject({
+    id: '2130964692969668808',
+    views: 27,
+    createdAt: '2026-12-10T09:55:48.870Z',
+  });
+});
+
+it('does not remove a nested article badge when the outer article is reused for a new tweet id', () => {
+  const outerBadge = {
+    removed: false,
+    closest: () => outerArticle,
+    remove() { this.removed = true; },
+  };
+  const nestedArticle = {};
+  const innerBadge = {
+    removed: false,
+    closest: () => nestedArticle,
+    remove() { this.removed = true; },
+  };
+  const emptySlot = {};
+  const headerRow = {
+    children: [{}, emptySlot],
+    lastElementChild: emptySlot,
+    contains: (node) => node === userName,
+    insertBefore() {},
+  };
+  const userName = {
+    parentElement: headerRow,
+    closest: () => outerArticle,
+  };
+  const outerArticle = {
+    attributes: new Map([
+      ['data-xvm-scored', '1'],
+      ['data-xvm-scored-id', '2080000000000000000'],
+    ]),
+    hasAttribute(name) { return this.attributes.has(name); },
+    getAttribute(name) { return this.attributes.get(name) || null; },
+    setAttribute(name, value) { this.attributes.set(name, value); },
+    removeAttribute(name) { this.attributes.delete(name); },
+    querySelectorAll(selector) {
+      if (selector === ':scope .xvm-badge') return [outerBadge, innerBadge];
+      if (selector === '[data-testid="User-Name"]') return [userName];
+      return [];
+    },
+  };
+  headerRow.parentElement = outerArticle;
+  const document = {
+    querySelectorAll: () => [outerArticle],
+    createElement: () => ({ dataset: {}, addEventListener() {} }),
+  };
+  const tweetDataStore = new Map([['2130964692969668808', {
+    views: 100,
+    likes: 1,
+    retweets: 0,
+    replies: 0,
+    bookmarks: 0,
+    createdAt: 'Thu Dec 10 09:55:48 +0000 2026',
+  }]]);
+  const renderBadges = Function(
+    'document',
+    'tweetDataStore',
+    'getComputedStyle',
+    `
+      const velocityThresholds = { trending: 1000, viral: 10000 };
+      const leaderboardEnabled = false;
+      const getTweetIdFromArticle = () => '2130964692969668808';
+      const getTweetDataForArticle = (_article, id) => tweetDataStore.get(id);
+      const computeScore = () => ({ velocity: 100, score: 10 });
+      const formatVelocity = String;
+      const i18n = (key) => key;
+      const getTooltip = () => ({ contains: () => false, style: {} });
+      const hideTooltip = () => {};
+      const renderBookmarkTimelineBadges = () => {};
+      const renderBookmarkCounts = () => {};
+      const renderLeaderboard = () => {};
+      ${renderBadgesSource}
+      return renderBadges;
+    `,
+  )(document, tweetDataStore, (node) => ({
+    display: node === headerRow ? 'flex' : 'block',
+    flexDirection: node === headerRow ? 'row' : 'column',
+  }));
+
+  renderBadges();
+
+  expect(outerBadge.removed).toBe(true);
+  expect(innerBadge.removed).toBe(false);
+});

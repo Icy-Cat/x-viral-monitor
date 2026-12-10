@@ -689,7 +689,8 @@ function scanForTweets(obj) {
 
   const result = obj.tweet_results?.result
     || obj.tweetResult?.result
-    || obj.tweetResults?.result;
+    || obj.tweetResults?.result
+    || obj.quoted_status_result?.result;
   if (result) {
     const data = extractTweetData(result);
     if (data) {
@@ -1234,36 +1235,67 @@ function computeScore(data) {
 function getTweetDataForArticle(article, tweetId) {
   const cached = tweetDataStore.get(tweetId);
   if (cached) return cached;
-  if (!article.parentElement?.closest('article[data-testid="tweet"]')) return null;
+  const isLegacyTweet = article.getAttribute?.('data-testid') === 'tweet';
+  const isNestedTweet = Boolean(article.parentElement?.closest?.('article[data-testid="tweet"], article'));
+  if (isLegacyTweet && !isNestedTweet) return null;
 
   const own = (selector) => Array.from(article.querySelectorAll(selector))
-    .find((node) => node.closest('article[data-testid="tweet"]') === article);
+    .find((node) => node.closest('article[data-testid="tweet"], article') === article);
   const readCount = (element) => {
     const match = String(element?.getAttribute('aria-label') || '').match(/\d[\d.,\s\u00a0\u202f]*/);
     return match ? Number.parseInt(match[0].replace(/\D/g, ''), 10) || 0 : 0;
   };
-  const time = own('time[datetime]');
+  const snowflakeToIso = (id) => {
+    if (!/^\d{15,20}$/.test(String(id || ''))) return '';
+    try {
+      const ms = Number((BigInt(id) >> 22n) + 1288834974657n);
+      if (!Number.isFinite(ms) || ms < 1288834974657 || ms > Date.now() + 86400000) return '';
+      return new Date(ms).toISOString();
+    } catch {
+      return '';
+    }
+  };
+  const timeNodes = Array.from(article.querySelectorAll('time[datetime]'))
+    .filter((node) => node.closest('article[data-testid="tweet"], article') === article);
+  const matchingTime = timeNodes.find((node) => {
+    const href = node.closest?.('a[href*="/status/"]')?.getAttribute?.('href') || '';
+    const linkId = href.match(/\/status\/(\d+)(?:[/?#]|$)/)?.[1];
+    return !linkId || linkId === tweetId;
+  });
   const analytics = own(`a[href*="/status/${tweetId}/analytics"]`);
-  if (!time || !analytics) return null;
+  const createdAt = matchingTime?.getAttribute?.('datetime') || snowflakeToIso(tweetId);
+  if (!createdAt || !analytics) return null;
 
   const group = own('[role="group"]');
-  const groupCounts = String(group?.getAttribute('aria-label') || '')
+  const groupLabel = String(group?.getAttribute('aria-label') || '');
+  const groupCounts = groupLabel
     .match(/\d[\d.,\s\u00a0\u202f]*/g)
     ?.map((value) => Number.parseInt(value.replace(/\D/g, ''), 10) || 0) || [];
+  const bookmarkLabelMatch = groupLabel.match(/(\d[\d.,\s\u00a0\u202f]*)\s*(?:书签|書籤|bookmarks?|ブックマーク|북마크)/i);
+  const bookmarks = bookmarkLabelMatch
+    ? Number.parseInt(bookmarkLabelMatch[1].replace(/\D/g, ''), 10) || 0
+    : (groupCounts.length >= 5 ? groupCounts[groupCounts.length - 2] : 0);
   const statusLink = own(`a[href*="/status/${tweetId}"]`);
-  const screenName = statusLink?.getAttribute('href')?.match(/^\/([^/]+)\/status\//)?.[1] || '';
+  const screenName = statusLink?.getAttribute('href')?.match(/(?:^|\/\/[^/]+)\/([^/]+)\/status\//)?.[1] || '';
+  const likeEl = own('button[data-testid="like"], button[data-testid="unlike"]')
+    || own('[data-engagement-action="like"] button');
+  const retweetEl = own('button[data-testid="retweet"]')
+    || own('[data-engagement-action="retweet"] button');
+  const replyEl = own('button[data-testid="reply"]')
+    || own('[data-engagement-action="reply"] button');
+  const textEl = own('[data-testid="tweetText"]') || own('div[dir="auto"][lang]');
   const data = {
     id: tweetId,
     screenName,
     inReplyToStatusId: '',
     inReplyToScreenName: '',
     views: readCount(analytics),
-    likes: readCount(own('button[data-testid="like"], button[data-testid="unlike"]')),
-    retweets: readCount(own('button[data-testid="retweet"]')),
-    replies: readCount(own('button[data-testid="reply"]')),
-    bookmarks: groupCounts.length >= 5 ? groupCounts[groupCounts.length - 2] : 0,
-    createdAt: time.getAttribute('datetime'),
-    text: own('[data-testid="tweetText"]')?.textContent || '',
+    likes: readCount(likeEl),
+    retweets: readCount(retweetEl),
+    replies: readCount(replyEl),
+    bookmarks,
+    createdAt,
+    text: textEl?.textContent || '',
     urlMap: {},
     articleMd: '',
     articleTitle: '',
@@ -1311,8 +1343,12 @@ function getTooltip() {
 
 // === Badge Rendering ===
 function renderBadges() {
-  const articles = document.querySelectorAll('article[data-testid="tweet"]');
+  const articles = document.querySelectorAll('article[data-testid="tweet"], article');
   for (const article of articles) {
+    if (article.tagName === 'ARTICLE' && article.getAttribute?.('data-testid') !== 'tweet'
+      && !article.querySelector?.('a[href*="/status/"], [data-engagement-action], .x-middot-group')) {
+      continue;
+    }
     const tweetId = getTweetIdFromArticle(article);
     if (!tweetId) continue;
     const data = getTweetDataForArticle(article, tweetId);
@@ -1320,14 +1356,26 @@ function renderBadges() {
 
     if (article.hasAttribute('data-xvm-scored')) {
       if (article.getAttribute('data-xvm-scored-id') === tweetId) continue;
-      article.querySelectorAll(':scope .xvm-badge').forEach((badge) => badge.remove());
+      article.querySelectorAll(':scope .xvm-badge').forEach((badge) => {
+        if (!badge.closest || badge.closest('article[data-testid="tweet"], article') === article) {
+          badge.remove();
+        }
+      });
       article.removeAttribute('data-xvm-scored');
     }
 
-    const caretBtn = Array.from(article.querySelectorAll('[data-testid="caret"]'))
-      .find((node) => node.closest('article[data-testid="tweet"]') === article);
-    const userName = Array.from(article.querySelectorAll('[data-testid="User-Name"]'))
-      .find((node) => node.closest('article[data-testid="tweet"]') === article);
+    const own = (selector) => Array.from(article.querySelectorAll(selector))
+      .find((node) => node.closest('article[data-testid="tweet"], article') === article);
+    let caretBtn = own('[data-testid="caret"]');
+    let userName = own('[data-testid="User-Name"]');
+    if (!userName) {
+      userName = own('.x-middot-group');
+      if (!caretBtn) {
+        caretBtn = Array.from(article.querySelectorAll('button[data-slot="xds-menu-trigger"]'))
+          .find((node) => node.closest('article[data-testid="tweet"], article') === article
+            && !node.closest?.('[role="group"]'));
+      }
+    }
     if (!userName) continue;
     let headerRow = null;
     let el = (caretBtn || userName).parentElement;
@@ -1339,6 +1387,12 @@ function renderBadges() {
         break;
       }
       el = el.parentElement;
+    }
+    if (!headerRow && userName.parentElement && userName.parentElement !== article) {
+      const cs = getComputedStyle(userName.parentElement);
+      if (cs.display === 'flex' && cs.flexDirection === 'row') {
+        headerRow = userName.parentElement;
+      }
     }
     if (!headerRow) continue;
 
@@ -1398,7 +1452,11 @@ function renderBadges() {
       hideTooltip();
     });
 
-    headerRow.insertBefore(badge, headerRow.lastElementChild);
+    if (headerRow.children.length <= 1 && typeof headerRow.appendChild === 'function') {
+      headerRow.appendChild(badge);
+    } else {
+      headerRow.insertBefore(badge, headerRow.lastElementChild);
+    }
   }
 
   renderBookmarkTimelineBadges();
@@ -1408,12 +1466,15 @@ function renderBadges() {
 
 function renderBookmarkTimelineBadges() {
   if (!bookmarkTimelineInsertedTweetIds.size) return;
-  const articles = document.querySelectorAll('article[data-testid="tweet"]');
+  const articles = document.querySelectorAll('article[data-testid="tweet"], article');
   for (const article of articles) {
     if (article.querySelector('.xvm-bookmark-timeline-badge')) continue;
     const tweetId = getTweetIdFromArticle(article);
     if (!tweetId || !bookmarkTimelineInsertedTweetIds.has(tweetId)) continue;
-    const caretBtn = article.querySelector('[data-testid="caret"]');
+    const caretBtn = article.querySelector('[data-testid="caret"]')
+      || Array.from(article.querySelectorAll('button[data-slot="xds-menu-trigger"]'))
+        .find((node) => node.closest('article[data-testid="tweet"], article') === article
+          && !node.closest?.('[role="group"]'));
     if (!caretBtn?.parentElement) continue;
     const badge = document.createElement('span');
     badge.className = 'xvm-bookmark-timeline-badge';
@@ -1431,21 +1492,25 @@ function renderBookmarkTimelineBadges() {
 function renderBookmarkCounts() {
   if (!showBookmarkCount) return;
 
-  const articles = document.querySelectorAll('article[data-testid="tweet"]');
+  const articles = document.querySelectorAll('article[data-testid="tweet"], article');
   for (const article of articles) {
     const tweetId = getTweetIdFromArticle(article);
     if (!tweetId) continue;
     const data = tweetDataStore.get(tweetId);
     if (!data) continue;
 
-    const bookmarkBtn = article.querySelector(
-      'button[data-testid="bookmark"], button[data-testid="removeBookmark"]'
-    );
+    const bookmarkBtn = Array.from(article.querySelectorAll(
+      'button[data-testid="bookmark"], button[data-testid="removeBookmark"], [data-engagement-action="bookmark"] button'
+    )).find((node) => node.closest('article[data-testid="tweet"], article') === article);
     if (!bookmarkBtn) continue;
+
+    const isNewXBtn = Boolean(bookmarkBtn.closest('[data-engagement-action="bookmark"]'));
 
     // On the status detail page X renders its own bookmark counter — skip
     // injection there, otherwise the number shows up twice.
-    const nativeCounter = bookmarkBtn.querySelector('.r-1udh08x:not(.xvm-bookmark-count)');
+    const nativeCounter = isNewXBtn
+      ? bookmarkBtn.querySelector('.x-animated-count-visual:not(.xvm-bookmark-count-text)')
+      : bookmarkBtn.querySelector('.r-1udh08x:not(.xvm-bookmark-count)');
     if (nativeCounter) {
       const ours = bookmarkBtn.querySelector('.xvm-bookmark-count');
       if (ours) ours.remove();
@@ -1468,11 +1533,21 @@ function renderBookmarkCounts() {
     const group = bookmarkBtn.closest('[role="group"]');
     if (!group) continue;
     let template = null;
-    for (const sib of group.querySelectorAll(
-      'button[data-testid="reply"], button[data-testid="like"], button[data-testid="unlike"], a[href$="/analytics"]'
-    )) {
-      const c = sib.querySelector('.r-1udh08x');
-      if (c) { template = c; break; }
+    if (isNewXBtn) {
+      for (const sib of group.querySelectorAll(
+        '[data-engagement-action="reply"] button, [data-engagement-action="like"] button, [data-engagement-action="retweet"] button, a[href$="/analytics"]'
+      )) {
+        const visual = sib.querySelector('.x-animated-count-visual');
+        const c = visual?.closest('.x-engagement-pill > span') || visual?.parentElement;
+        if (c) { template = c; break; }
+      }
+    } else {
+      for (const sib of group.querySelectorAll(
+        'button[data-testid="reply"], button[data-testid="like"], button[data-testid="unlike"], a[href$="/analytics"]'
+      )) {
+        const c = sib.querySelector('.r-1udh08x');
+        if (c) { template = c; break; }
+      }
     }
     if (!template) continue;
 
@@ -1491,8 +1566,18 @@ function renderBookmarkCounts() {
       cloned.classList.add('xvm-bookmark-count-text');
     }
 
-    const inner = bookmarkBtn.querySelector(':scope > div');
-    (inner || bookmarkBtn).appendChild(cloned);
+    if (isNewXBtn) {
+      const pill = bookmarkBtn.querySelector('.x-engagement-pill');
+      if (pill) {
+        pill.classList.add('xvm-bookmark-pill');
+        pill.appendChild(cloned);
+      } else {
+        bookmarkBtn.appendChild(cloned);
+      }
+    } else {
+      const inner = bookmarkBtn.querySelector(':scope > div');
+      (inner || bookmarkBtn).appendChild(cloned);
+    }
   }
 }
 
@@ -1502,15 +1587,17 @@ function renderBookmarkCounts() {
 // re-render so the displayed number tracks the user's intent.
 document.addEventListener('click', (e) => {
   if (!showBookmarkCount) return;
-  const btn = e.target.closest?.('button[data-testid="bookmark"], button[data-testid="removeBookmark"]');
+  const btn = e.target.closest?.('button[data-testid="bookmark"], button[data-testid="removeBookmark"], [data-engagement-action="bookmark"] button');
   if (!btn) return;
-  const article = btn.closest('article[data-testid="tweet"]');
+  const article = btn.closest('article[data-testid="tweet"], article');
   if (!article) return;
   const tweetId = getTweetIdFromArticle(article);
   if (!tweetId) return;
   const data = tweetDataStore.get(tweetId);
   if (!data) return;
-  const delta = btn.getAttribute('data-testid') === 'removeBookmark' ? -1 : 1;
+  const isRemoving = btn.getAttribute('data-testid') === 'removeBookmark'
+    || btn.getAttribute('aria-pressed') === 'true';
+  const delta = isRemoving ? -1 : 1;
   data.bookmarks = Math.max(0, (data.bookmarks | 0) + delta);
   setTimeout(() => renderBookmarkCounts(), 0);
 }, true);
@@ -3147,7 +3234,7 @@ function isPromotedArticle(article) {
   if (!article) return false;
   for (const node of article.querySelectorAll('span, div[dir]')) {
     if (node.firstElementChild) continue;            // leaf nodes only
-    if (node.closest('[data-testid="tweetText"]')) continue;  // never the body
+    if (node.closest('[data-testid="tweetText"], div[dir="auto"][lang]')) continue;  // never the body
     const text = (node.textContent || '').trim().toLowerCase();
     if (text && text.length <= 16 && PROMOTED_LABELS.has(text)) return true;
   }
@@ -3177,8 +3264,12 @@ function rememberLeaderboardItem(entry) {
 function collectRanked() {
   const out = [];
   const seen = new Set();
-  const articles = document.querySelectorAll('article[data-testid="tweet"]');
+  const articles = document.querySelectorAll('article[data-testid="tweet"], article');
   for (const article of articles) {
+    if (article.tagName === 'ARTICLE' && article.getAttribute?.('data-testid') !== 'tweet'
+      && !article.querySelector?.('a[href*="/status/"], [data-engagement-action], .x-middot-group')) {
+      continue;
+    }
     if (isLeaderboardArticleHidden(article)) continue;
     const id = getTweetIdFromArticle(article);
     if (!id || seen.has(id)) continue;
@@ -3356,8 +3447,12 @@ function ensureLinkSvg() {
 }
 
 function findArticleByTweetId(tweetId) {
-  const articles = document.querySelectorAll('article[data-testid="tweet"]');
+  const articles = document.querySelectorAll('article[data-testid="tweet"], article');
   for (const article of articles) {
+    if (article.tagName === 'ARTICLE' && article.getAttribute?.('data-testid') !== 'tweet'
+      && !article.querySelector?.('a[href*="/status/"], [data-engagement-action], .x-middot-group')) {
+      continue;
+    }
     if (isLeaderboardArticleHidden(article)) continue;
     const id = getTweetIdFromArticle(article);
     if (id === tweetId) return article;
@@ -3473,13 +3568,17 @@ document.addEventListener('keydown', (e) => {
 
 function getTweetIdFromArticle(article) {
   const ownLinks = (selector) => Array.from(article.querySelectorAll(selector))
-    .filter((link) => link.closest('article[data-testid="tweet"]') === article);
+    .filter((link) => link.closest('article[data-testid="tweet"], article') === article);
   const idFromLink = (link) => link?.getAttribute('href')?.match(/\/status\/(\d+)(?:[/?#]|$)/)?.[1] || null;
   const analyticsLink = ownLinks('a[href*="/status/"][href*="/analytics"]')[0];
   const analyticsId = idFromLink(analyticsLink);
   if (analyticsId) return analyticsId;
+  const headerLink = ownLinks('[data-testid="User-Name"] a[href*="/status/"], .x-middot-group a[href*="/status/"]')[0]
+    || ownLinks('time')?.[0]?.closest?.('a[href*="/status/"]');
+  const headerId = idFromLink(headerLink);
+  if (headerId) return headerId;
   const links = Array.from(article.querySelectorAll('a[href*="/status/"]'))
-    .filter((link) => link.closest('article[data-testid="tweet"]') === article);
+    .filter((link) => link.closest('article[data-testid="tweet"], article') === article);
   for (const link of links) {
     const id = idFromLink(link);
     if (id && tweetDataStore.has(id)) return id;
@@ -3490,7 +3589,9 @@ function getTweetIdFromArticle(article) {
 
 // Periodic re-render for tweets whose data arrived after DOM render
 setInterval(() => {
-  const unscored = document.querySelectorAll('article[data-testid="tweet"]:not([data-xvm-scored])');
+  const unscored = Array.from(document.querySelectorAll('article[data-testid="tweet"]:not([data-xvm-scored]), article:not([data-xvm-scored])'))
+    .filter((article) => article.getAttribute?.('data-testid') === 'tweet'
+      || article.querySelector?.('a[href*="/status/"], [data-engagement-action], .x-middot-group'));
   if (unscored.length > 0) {
     renderBadges();
   } else if (bookmarkTimelineInsertedTweetIds.size) {
@@ -3530,7 +3631,7 @@ const observer = new MutationObserver((mutations) => {
   for (const mutation of mutations) {
     for (const node of mutation.addedNodes) {
       if (node.nodeType !== 1) continue;
-      if (node.tagName === 'ARTICLE' || node.querySelector?.('article[data-testid="tweet"]')) {
+      if (node.tagName === 'ARTICLE' || node.querySelector?.('article[data-testid="tweet"], article')) {
         hasNewArticles = true;
       }
       if (node.matches?.(COMPOSER_SEL) || node.querySelector?.(COMPOSER_SEL)) {
@@ -3642,13 +3743,17 @@ document.addEventListener('click', (e) => {
 }, true);
 
 function getAuthorInfo(article) {
-  // User-Name block has display name + @handle
-  const nameBlock = article.querySelector('[data-testid="User-Name"]');
+  // User-Name block (legacy X) or .x-middot-group (new X) has display name + @handle
+  const nameBlock = article.querySelector('[data-testid="User-Name"]')
+    || Array.from(article.querySelectorAll('.x-middot-group'))
+      .find((node) => node.closest('article[data-testid="tweet"], article') === article);
   let displayName = '';
   let handle = '';
   if (nameBlock) {
-    const spans = nameBlock.querySelectorAll('span');
-    for (const s of spans) {
+    const candidates = nameBlock.matches?.('[data-testid="User-Name"]')
+      ? nameBlock.querySelectorAll('span')
+      : nameBlock.querySelectorAll('a:not([href*="/status/"]) div[dir="auto"], a:not([href*="/status/"]) span');
+    for (const s of candidates) {
       const t = (s.textContent || '').trim();
       if (!handle && t.startsWith('@')) handle = t;
       else if (!displayName && t && !t.startsWith('@') && t !== '·') displayName = t;
