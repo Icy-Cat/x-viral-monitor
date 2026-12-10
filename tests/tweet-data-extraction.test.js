@@ -750,3 +750,85 @@ it('does not remove a nested article badge when the outer article is reused for 
   expect(outerBadge.removed).toBe(true);
   expect(innerBadge.removed).toBe(false);
 });
+
+it('extracts permalink from absolute new X status URLs while ignoring nested article links', () => {
+  const permalinkStart = source.indexOf('function getTweetPermalinkFromArticle(');
+  const permalinkEnd = source.indexOf('\nfunction leaderboardCellForArticle(', permalinkStart);
+  const getTweetPermalinkFromArticle = Function(
+    `${source.slice(permalinkStart, permalinkEnd)}; return getTweetPermalinkFromArticle;`,
+  )();
+
+  const outerArticle = {};
+  const nestedArticle = {};
+  const nestedLink = {
+    getAttribute: () => 'https://x.com/icycat/status/2061474874049306666',
+    closest: () => nestedArticle,
+  };
+  const outerLink = {
+    getAttribute: () => 'https://x.com/AdrianPunk115/status/2128805551626981833',
+    closest: () => outerArticle,
+  };
+  outerArticle.querySelectorAll = () => [nestedLink, outerLink];
+
+  expect(getTweetPermalinkFromArticle(outerArticle, '2128805551626981833'))
+    .toBe('https://x.com/AdrianPunk115/status/2128805551626981833');
+});
+
+it('captures share context and builds markdown from new X article DOM without data-testid', () => {
+  const shareStart = source.indexOf('function captureShareContextFromEvent(');
+  const shareEnd = source.indexOf('\ndocument.addEventListener(\'pointerdown\', captureShareContextFromEvent', shareStart);
+  const buildMdStart = source.indexOf('function buildTweetMarkdown(');
+  const buildMdEnd = source.indexOf('\nfunction findVisibleCommentArticles(', buildMdStart);
+
+  const article = {
+    tagName: 'ARTICLE',
+    getAttribute: () => null,
+    querySelectorAll(selector) {
+      if (selector === 'div[dir="auto"][lang]') {
+        return [{ textContent: '新版 X 正文内容', closest: () => article }];
+      }
+      return [];
+    },
+  };
+  const shareBtn = {
+    closest: (sel) => (sel.includes('article') ? article : shareBtn),
+  };
+  const { runCapture, buildTweetMarkdown, getLastShareContext } = Function(
+    'tweetDataStore',
+    'getTweetDataForArticle',
+    'getAuthorInfo',
+    'formatLocalDateTime',
+    'i18n',
+    'createShareContextFromArticle',
+    `
+      let lastShareContext = null;
+      ${source.slice(shareStart, shareEnd)}
+      ${source.slice(buildMdStart, buildMdEnd)}
+      return {
+        runCapture: captureShareContextFromEvent,
+        buildTweetMarkdown,
+        getLastShareContext: () => lastShareContext,
+      };
+    `,
+  )(
+    new Map(),
+    () => ({ createdAt: '2026-12-04T10:56:09.459Z', text: '' }),
+    () => ({ displayName: 'Adrian Punk', handle: '@AdrianPunk115' }),
+    () => '2026-12-04 18:56',
+    (k) => k,
+    (art) => ({
+      article: art,
+      tweetId: '2128805551626981833',
+      permalink: 'https://x.com/AdrianPunk115/status/2128805551626981833',
+    }),
+  );
+
+  runCapture({ target: { closest: () => shareBtn } });
+  const ctx = getLastShareContext();
+  expect(ctx?.article).toBe(article);
+
+  const md = buildTweetMarkdown(ctx);
+  expect(md).toContain('新版 X 正文内容');
+  expect(md).toContain('[Adrian Punk (@AdrianPunk115)](https://x.com/AdrianPunk115/status/2128805551626981833)');
+  expect(md).toContain('2026-12-04 18:56');
+});

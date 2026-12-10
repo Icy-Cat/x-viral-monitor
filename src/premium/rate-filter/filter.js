@@ -354,9 +354,14 @@
       // style recalc. No per-article iteration here.
       return;
     }
-    const arts = document.querySelectorAll('article[data-testid="tweet"]');
+    const arts = document.querySelectorAll('article[data-testid="tweet"], article');
     const focusedId = pathStatusId();
     for (const art of arts) {
+      if (art.parentElement?.closest?.('article[data-testid="tweet"], article')) continue;
+      if (art.tagName === 'ARTICLE' && art.getAttribute?.('data-testid') !== 'tweet'
+        && !art.querySelector?.('a[href*="/status/"], [data-engagement-action], .x-middot-group')) {
+        continue;
+      }
       const meta = articleMeta(art);
       const tid = meta.tid;
       if (!tid) continue;
@@ -403,7 +408,12 @@
   function articleMeta(art) {
     let m = _artMeta.get(art);
     if (m) return m;
-    const a = art.querySelector('a[href*="/status/"]');
+    const ownLink = (selector) => Array.from(art.querySelectorAll?.(selector) || [])
+      .find((node) => !node.closest || node.closest('article[data-testid="tweet"], article') === art);
+    const a = ownLink('a[href*="/status/"][href*="/analytics"]')
+      || ownLink('[data-testid="User-Name"] a[href*="/status/"], .x-middot-group a[href*="/status/"]')
+      || ownLink('a[href*="/status/"]')
+      || art.querySelector?.('a[href*="/status/"]');
     const href = a?.getAttribute('href') || '';
     const mm = href.match(/\/status\/(\d+)/);
     const tid = mm ? mm[1] : null;
@@ -462,8 +472,8 @@
   }
   function nodeContainsArticle(node) {
     if (!node || node.nodeType !== 1) return false;
-    if (node.matches?.('article[data-testid="tweet"]')) return true;
-    return !!node.querySelector?.('article[data-testid="tweet"]');
+    if (node.matches?.('article[data-testid="tweet"], article')) return true;
+    return !!node.querySelector?.('article[data-testid="tweet"], article');
   }
   const mo = new MutationObserver((mutations) => {
     for (const m of mutations) {

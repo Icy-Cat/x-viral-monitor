@@ -185,15 +185,31 @@
   }
 
   function findArticleByTweetId(tweetId) {
-    const articles = document.querySelectorAll('article[data-testid="tweet"]');
+    const articles = document.querySelectorAll('article[data-testid="tweet"], article');
     for (const article of articles) {
       const links = article.querySelectorAll('a[href*="/status/"]');
       for (const link of links) {
+        if (link.closest && link.closest('article[data-testid="tweet"], article') !== article) continue;
         const m = (link.getAttribute('href') || '').match(/\/status\/(\d+)/);
         if (m && m[1] === tweetId) return article;
       }
     }
     return null;
+  }
+
+  function isArticleBookmarked(article) {
+    if (!article) return false;
+    if (article.querySelector('[data-testid="removeBookmark"]')) return true;
+    const newBtn = article.querySelector('[data-engagement-action="bookmark"] button');
+    return newBtn?.getAttribute('aria-pressed') === 'true';
+  }
+
+  function findAddBookmarkBtn(article) {
+    if (!article) return null;
+    const legacy = article.querySelector('[data-testid="bookmark"]');
+    if (legacy) return legacy;
+    const newBtn = article.querySelector('[data-engagement-action="bookmark"] button');
+    return newBtn && newBtn.getAttribute('aria-pressed') !== 'true' ? newBtn : null;
   }
 
   // Ensure the tweet is in "All Bookmarks" before assigning it to a folder.
@@ -204,16 +220,16 @@
   // article isn't in the DOM or the native click doesn't take effect in time.
   async function ensureBookmarked(tweetId) {
     const initial = findArticleByTweetId(tweetId);
-    if (initial?.querySelector('[data-testid="removeBookmark"]')) return 'already';
+    if (isArticleBookmarked(initial)) return 'already';
 
-    const addBtn = initial?.querySelector('[data-testid="bookmark"]');
+    const addBtn = findAddBookmarkBtn(initial);
     if (addBtn) {
       addBtn.click();
       const deadline = Date.now() + 2000;
       while (Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 80));
         const current = findArticleByTweetId(tweetId);
-        if (current?.querySelector('[data-testid="removeBookmark"]')) return 'clicked';
+        if (isArticleBookmarked(current)) return 'clicked';
       }
     }
 
@@ -228,14 +244,14 @@
   }
 
   function getTweetIdFromButton(btn) {
-    const article = btn.closest('article[data-testid="tweet"]');
+    const article = btn.closest('article[data-testid="tweet"], article');
     if (!article) return null;
-    const links = article.querySelectorAll('a[href*="/status/"]');
-    for (const link of links) {
-      const m = link.getAttribute('href').match(/\/status\/(\d+)/);
-      if (m) return m[1];
-    }
-    return null;
+    const ownLinks = Array.from(article.querySelectorAll('a[href*="/status/"]'))
+      .filter((link) => !link.closest || link.closest('article[data-testid="tweet"], article') === article);
+    const preferred = ownLinks.find((link) => /\/analytics(?:[/?#]|$)/.test(link.getAttribute('href') || ''))
+      || ownLinks[0];
+    const m = (preferred?.getAttribute('href') || '').match(/\/status\/(\d+)/);
+    return m ? m[1] : null;
   }
 
   async function fetchFoldersDirect() {
@@ -475,7 +491,7 @@
     let liveBtn = btn;
     if (!btn.isConnected) {
       const freshArticle = findArticleByTweetId(tweetId);
-      liveBtn = freshArticle?.querySelector('[data-testid="bookmark"], [data-testid="removeBookmark"]') || null;
+      liveBtn = freshArticle?.querySelector('[data-testid="bookmark"], [data-testid="removeBookmark"], [data-engagement-action="bookmark"] button') || null;
       if (!liveBtn) return; // nothing to anchor to
     }
     anchorBtn = liveBtn;
@@ -507,7 +523,7 @@
 
   function findBookmarkBtn(target) {
     if (!(target instanceof Element)) return null;
-    return target.closest('[data-testid="bookmark"], [data-testid="removeBookmark"]');
+    return target.closest('[data-testid="bookmark"], [data-testid="removeBookmark"], [data-engagement-action="bookmark"] button');
   }
 
   document.addEventListener('mouseover', (e) => {

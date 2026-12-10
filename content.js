@@ -3200,8 +3200,9 @@ function getTweetPermalinkFromArticle(article, tweetId = '') {
   if (!article) return '';
   const links = article.querySelectorAll('a[href*="/status/"]');
   for (const link of links) {
+    if (link.closest && link.closest('article[data-testid="tweet"], article') !== article) continue;
     const href = link.getAttribute('href') || '';
-    const match = href.match(/^\/([^/]+)\/status\/(\d+)/);
+    const match = href.match(/(?:^|\/\/[^/]+)\/([^/]+)\/status\/(\d+)/);
     if (!match) continue;
     if (tweetId && match[2] !== tweetId) continue;
     return `https://x.com/${match[1]}/status/${match[2]}`;
@@ -3734,13 +3735,16 @@ function createShareContextFromArticle(article) {
   return { article, tweetId, permalink };
 }
 
-document.addEventListener('click', (e) => {
-  const btn = e.target.closest?.('button[aria-haspopup="menu"], button[aria-expanded]');
+function captureShareContextFromEvent(e) {
+  const btn = e.target?.closest?.('button[aria-haspopup="menu"], button[aria-expanded], [data-engagement-action="share"]');
   if (!btn) return;
-  const article = btn.closest('article[data-testid="tweet"]');
+  const article = btn.closest('article[data-testid="tweet"], article');
   if (!article) return;
   lastShareContext = createShareContextFromArticle(article);
-}, true);
+}
+
+document.addEventListener('pointerdown', captureShareContextFromEvent, true);
+document.addEventListener('click', captureShareContextFromEvent, true);
 
 function getAuthorInfo(article) {
   // User-Name block (legacy X) or .x-middot-group (new X) has display name + @handle
@@ -3777,11 +3781,13 @@ function formatLocalDateTime(date) {
 
 function buildTweetMarkdown(ctx) {
   const { article, tweetId, permalink } = ctx;
-  const data = tweetId ? tweetDataStore.get(tweetId) : null;
+  const data = tweetId ? (tweetDataStore.get(tweetId) || getTweetDataForArticle(article, tweetId)) : null;
 
   let text = data?.text || '';
   if (!text) {
-    const textEl = article.querySelector('[data-testid="tweetText"]');
+    const own = (selector) => Array.from(article.querySelectorAll(selector))
+      .find((node) => !node.closest || node.closest('article[data-testid="tweet"], article') === article);
+    const textEl = own('[data-testid="tweetText"]') || own('div[dir="auto"][lang]');
     text = (textEl?.textContent || '').trim();
   }
   // Expand t.co shortlinks into their real URLs / image markdown
@@ -3827,7 +3833,10 @@ function buildTweetMarkdown(ctx) {
 
 function findVisibleCommentArticles(ctx) {
   if (!ctx?.article) return [];
-  const articles = Array.from(document.querySelectorAll('article[data-testid="tweet"]'));
+  const articles = Array.from(document.querySelectorAll('article[data-testid="tweet"], article'))
+    .filter((article) => article.tagName !== 'ARTICLE'
+      || article.getAttribute?.('data-testid') === 'tweet'
+      || article.querySelector?.('a[href*="/status/"], [data-engagement-action], .x-middot-group'));
   const start = articles.indexOf(ctx.article);
   if (start < 0) return [];
   const seen = new Set([ctx.tweetId].filter(Boolean));
@@ -3852,7 +3861,9 @@ function isVisibleCommentArticleForContext(ctx, article, tweetId = '') {
 
   const rootHandle = getAuthorInfo(ctx.article).handle.replace(/^@/, '');
   if (!rootHandle) return false;
-  const textEl = article.querySelector('[data-testid="tweetText"]');
+  const own = (selector) => Array.from(article.querySelectorAll(selector))
+    .find((node) => !node.closest || node.closest('article[data-testid="tweet"], article') === article);
+  const textEl = own('[data-testid="tweetText"]') || own('div[dir="auto"][lang]');
   const text = (textEl?.textContent || '').trim();
   return new RegExp(`^@${rootHandle}\\b`, 'i').test(text);
 }
@@ -4077,7 +4088,10 @@ function getStatusIdFromLocation() {
 
 function findArticleForCurrentStatus() {
   const statusId = getStatusIdFromLocation();
-  const articles = Array.from(document.querySelectorAll('article[data-testid="tweet"]'));
+  const articles = Array.from(document.querySelectorAll('article[data-testid="tweet"], article'))
+    .filter((article) => article.tagName !== 'ARTICLE'
+      || article.getAttribute?.('data-testid') === 'tweet'
+      || article.querySelector?.('a[href*="/status/"], [data-engagement-action], .x-middot-group'));
   if (!articles.length) return null;
   if (statusId) {
     for (const article of articles) {
@@ -4097,14 +4111,14 @@ function findReplyComposerRoot(editable) {
   let node = editable;
   for (let depth = 0; node && depth < 32; depth++, node = node.parentElement) {
     if (node.querySelector?.('[data-testid="tweetButton"], [data-testid="tweetButtonInline"]')) return node;
-    if (node.matches?.('article[data-testid="tweet"]')) break;
+    if (node.matches?.('article[data-testid="tweet"], article')) break;
   }
   return editable.closest('form') || editable.parentElement || null;
 }
 
 function findReplyArticle(composerRoot) {
   const dialog = composerRoot?.closest?.('[role="dialog"]') || composerRoot;
-  const article = dialog?.querySelector?.('article[data-testid="tweet"]');
+  const article = dialog?.querySelector?.('article[data-testid="tweet"], article');
   if (article) return article;
   if (grokLastReplyArticle?.isConnected) return grokLastReplyArticle;
   const statusArticle = findArticleForCurrentStatus();
@@ -4115,11 +4129,11 @@ function findReplyArticle(composerRoot) {
 function findReplyArticleForEnterShortcut(composerRoot) {
   const dialog = composerRoot?.closest?.('[role="dialog"]');
   if (dialog) {
-    const article = dialog.querySelector?.('article[data-testid="tweet"]');
+    const article = dialog.querySelector?.('article[data-testid="tweet"], article');
     return article || null;
   }
-  const article = composerRoot?.querySelector?.('article[data-testid="tweet"]')
-    || composerRoot?.closest?.('article[data-testid="tweet"]');
+  const article = composerRoot?.querySelector?.('article[data-testid="tweet"], article')
+    || composerRoot?.closest?.('article[data-testid="tweet"], article');
   if (article) return article;
   if (getStatusIdFromLocation()) return findArticleForCurrentStatus();
   return null;
@@ -4167,7 +4181,7 @@ function isInvalidGrokButtonHost(host, editable) {
 
 function findGrokButtonHost(editable, composerRoot) {
   const scope = composerRoot?.closest?.('[role="dialog"]')
-    || editable.closest('article[data-testid="tweet"]')
+    || editable.closest('article[data-testid="tweet"], article')
     || editable.closest('form')
     || composerRoot
     || editable.parentElement;
@@ -4692,9 +4706,9 @@ document.addEventListener('click', (e) => {
   // Sending the reply ends the job for that tweet: drop the panel and stop
   // any still-streaming generation instead of letting it repopulate.
   if (e.target.closest?.(GROK_SUBMIT_SELECTOR)) closeGrokOptions();
-  const replyBtn = e.target.closest?.('[data-testid="reply"]');
+  const replyBtn = e.target.closest?.('[data-testid="reply"], [data-engagement-action="reply"] button, [data-engagement-action="reply"]');
   if (!replyBtn) return;
-  const article = replyBtn.closest('article[data-testid="tweet"]');
+  const article = replyBtn.closest('article[data-testid="tweet"], article');
   if (article) grokLastReplyArticle = article;
   grokLastReplyClickAt = Date.now();
   // Find the conversation root at click-time. On a status page X renders the
@@ -4702,7 +4716,7 @@ document.addEventListener('click', (e) => {
   // there is no page-wide root so OG defaults to the same article.
   const statusId = getStatusIdFromLocation();
   if (statusId) {
-    const all = document.querySelectorAll('article[data-testid="tweet"]');
+    const all = document.querySelectorAll('article[data-testid="tweet"], article');
     let og = null;
     for (const a of all) {
       const id = getTweetIdFromArticle(a);
@@ -5411,7 +5425,10 @@ else document.addEventListener('DOMContentLoaded', startMenuObserver);
     if (preferArt) push(preferArt);
     const fully = [];
     const partial = [];
-    for (const art of document.querySelectorAll('article[data-testid="tweet"]')) {
+    const legacyArts = document.querySelectorAll('article[data-testid="tweet"]');
+    const allArts = legacyArts.length ? legacyArts : document.querySelectorAll('article');
+    for (const art of allArts) {
+      if (art.parentElement?.closest?.('article[data-testid="tweet"], article')) continue;
       if (preferArt && art === preferArt) continue;
       if (!isUsableArticle(art)) continue;
       const r = art.getBoundingClientRect();
@@ -5440,7 +5457,10 @@ else document.addEventListener('DOMContentLoaded', startMenuObserver);
     if (!anchorId) return null;
     let best = null;
     let bestScore = Infinity;
-    for (const art of document.querySelectorAll('article[data-testid="tweet"]')) {
+    const legacyArts = document.querySelectorAll('article[data-testid="tweet"]');
+    const allArts = legacyArts.length ? legacyArts : document.querySelectorAll('article');
+    for (const art of allArts) {
+      if (art.parentElement?.closest?.('article[data-testid="tweet"], article')) continue;
       if (getTweetIdFromArticle(art) !== anchorId) continue;
       if (!isUsableArticle(art)) continue;
       const top = art.getBoundingClientRect().top;
@@ -5474,7 +5494,8 @@ else document.addEventListener('DOMContentLoaded', startMenuObserver);
     if (watch) return;
     const id = pageKey();
     if (!shouldArm(id)) return;
-    const art = e.target?.closest?.('article[data-testid="tweet"]');
+    const art = e.target?.closest?.('article[data-testid="tweet"]')
+      || e.target?.closest?.('article');
     if (!art || art.closest('[role="dialog"]')) return;
     if (art.matches(HIDE_SEL) || art.closest(HIDE_SEL)) return;
     const tid = getTweetIdFromArticle(art);

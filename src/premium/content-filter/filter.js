@@ -257,8 +257,10 @@
 
   function extractDomTweet(art, id = getTweetIdFromArticle(art)) {
     if (!art || !id) return null;
-    const nameNode = art.querySelector?.('[data-testid="User-Name"]');
-    const textNode = art.querySelector?.('[data-testid="tweetText"]');
+    const own = (selector) => Array.from(art.querySelectorAll?.(selector) || [])
+      .find((node) => !node.closest || node.closest('article[data-testid="tweet"], article') === art);
+    const nameNode = own('[data-testid="User-Name"]') || own('.x-middot-group') || art.querySelector?.('[data-testid="User-Name"]');
+    const textNode = own('[data-testid="tweetText"]') || own('div[dir="auto"][lang]') || art.querySelector?.('[data-testid="tweetText"]');
     const links = Array.from(art.querySelectorAll?.('a[href]') || []);
     const urls = links
       .map((a) => a?.href || a?.getAttribute?.('href') || '')
@@ -401,7 +403,12 @@
   }
 
   function getTweetIdFromArticle(art) {
-    const link = art?.querySelector?.('a[href*="/status/"]');
+    const ownLink = (selector) => Array.from(art?.querySelectorAll?.(selector) || [])
+      .find((node) => !node.closest || node.closest('article[data-testid="tweet"], article') === art);
+    const link = ownLink('a[href*="/status/"][href*="/analytics"]')
+      || ownLink('[data-testid="User-Name"] a[href*="/status/"], .x-middot-group a[href*="/status/"]')
+      || ownLink('a[href*="/status/"]')
+      || art?.querySelector?.('a[href*="/status/"]');
     const m = link?.getAttribute('href')?.match(/\/status\/(\d+)/);
     return m?.[1] || null;
   }
@@ -412,15 +419,24 @@
   }
 
   function hasDialogStatusArticle(id) {
-    return !!id && Array.from(document.querySelectorAll('[role="dialog"] article[data-testid="tweet"]'))
-      .some((art) => getTweetIdFromArticle(art) === id);
+    if (!id) return false;
+    const legacy = Array.from(document.querySelectorAll('[role="dialog"] article[data-testid="tweet"]'));
+    const list = legacy.length ? legacy : Array.from(document.querySelectorAll('[role="dialog"] article'));
+    return list.some((art) => getTweetIdFromArticle(art) === id);
   }
 
   function hasBackgroundStatusArticle(id) {
     if (!hasDialogStatusArticle(id)) return false;
-    return Array.from(document.querySelectorAll('[data-testid="cellInnerDiv"]'))
-      .filter((cell) => !cell.closest?.('[role="dialog"]'))
-      .some((cell) => getTweetIdFromArticle(cell.querySelector?.('article[data-testid="tweet"]')) === id);
+    const cells = Array.from(document.querySelectorAll('[data-testid="cellInnerDiv"]'))
+      .filter((cell) => !cell.closest?.('[role="dialog"]'));
+    if (cells.length) {
+      return cells.some((cell) => getTweetIdFromArticle(
+        cell.querySelector?.('article[data-testid="tweet"]') || cell.querySelector?.('article')
+      ) === id);
+    }
+    return Array.from(document.querySelectorAll('article'))
+      .filter((art) => !art.closest?.('[role="dialog"]') && !art.parentElement?.closest?.('article[data-testid="tweet"], article'))
+      .some((art) => getTweetIdFromArticle(art) === id);
   }
 
   function currentStatusId() {
@@ -508,7 +524,9 @@
     const nodes = new Set(document.querySelectorAll(`article[${HIDE_ATTR}], [data-testid="cellInnerDiv"][${HIDE_ATTR}]`));
     nodes.forEach((node) => {
       const isCell = node?.matches?.('[data-testid="cellInnerDiv"]');
-      const art = isCell ? node.querySelector?.('article[data-testid="tweet"]') : node;
+      const art = isCell
+        ? (node.querySelector?.('article[data-testid="tweet"]') || node.querySelector?.('article'))
+        : node;
       const cell = isCell ? node : cellForArticle(art);
       removeHideMarker(art, cell);
       restoreCellIfNoOtherXvmMarker(art, cell);
@@ -583,10 +601,22 @@
   function articleCells() {
     if (!isTweetDetailPage()) return [];
     const cells = Array.from(document.querySelectorAll('[data-testid="cellInnerDiv"]'));
-    return cells
-      .filter((cell) => !cell.closest?.('[role="dialog"]'))
-      .map((cell) => ({ cell, art: cell.querySelector?.('article[data-testid="tweet"]') }))
-      .filter((item) => item.art && !item.art.closest?.('[role="dialog"]'));
+    if (cells.length) {
+      return cells
+        .filter((cell) => !cell.closest?.('[role="dialog"]'))
+        .map((cell) => ({
+          cell,
+          art: cell.querySelector?.('article[data-testid="tweet"]') || cell.querySelector?.('article'),
+        }))
+        .filter((item) => item.art && !item.art.closest?.('[role="dialog"]'));
+    }
+    return Array.from(document.querySelectorAll('article'))
+      .filter((art) => !art.closest?.('[role="dialog"]')
+        && !art.parentElement?.closest?.('article[data-testid="tweet"], article')
+        && (art.tagName !== 'ARTICLE'
+          || art.getAttribute?.('data-testid') === 'tweet'
+          || art.querySelector?.('a[href*="/status/"], [data-engagement-action], .x-middot-group')))
+      .map((art) => ({ cell: art, art }));
   }
 
   function mainArticleIndex(items = articleCells()) {
