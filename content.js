@@ -793,11 +793,21 @@ function extractTweetData(result) {
     }
   }
 
+  const quotedResult = tweet.quoted_status_result?.result;
+  const quotedTweet = quotedResult?.tweet || quotedResult;
+  const quotedTweetId = String(
+    legacy.quoted_status_id_str
+    || quotedTweet?.rest_id
+    || quotedTweet?.legacy?.id_str
+    || ''
+  );
+
   return {
     id: legacy.id_str,
     screenName,
     inReplyToStatusId: legacy.in_reply_to_status_id_str || '',
     inReplyToScreenName: legacy.in_reply_to_screen_name || '',
+    quotedTweetId,
     views: viewCount,
     likes: legacy.favorite_count || 0,
     retweets: legacy.retweet_count || 0,
@@ -1343,69 +1353,13 @@ function getTooltip() {
 
 // === Badge Rendering ===
 function renderBadges() {
-  const articles = document.querySelectorAll('article[data-testid="tweet"], article');
-  for (const article of articles) {
-    if (article.tagName === 'ARTICLE' && article.getAttribute?.('data-testid') !== 'tweet'
-      && !article.querySelector?.('a[href*="/status/"], [data-engagement-action], .x-middot-group')) {
-      continue;
-    }
-    const tweetId = getTweetIdFromArticle(article);
-    if (!tweetId) continue;
-    const data = getTweetDataForArticle(article, tweetId);
-    if (!data) continue;
-
-    if (article.hasAttribute('data-xvm-scored')) {
-      if (article.getAttribute('data-xvm-scored-id') === tweetId) continue;
-      article.querySelectorAll(':scope .xvm-badge').forEach((badge) => {
-        if (!badge.closest || badge.closest('article[data-testid="tweet"], article') === article) {
-          badge.remove();
-        }
-      });
-      article.removeAttribute('data-xvm-scored');
-    }
-
-    const own = (selector) => Array.from(article.querySelectorAll(selector))
-      .find((node) => node.closest('article[data-testid="tweet"], article') === article);
-    let caretBtn = own('[data-testid="caret"]');
-    let userName = own('[data-testid="User-Name"]');
-    if (!userName) {
-      userName = own('.x-middot-group');
-      if (!caretBtn) {
-        caretBtn = Array.from(article.querySelectorAll('button[data-slot="xds-menu-trigger"]'))
-          .find((node) => node.closest('article[data-testid="tweet"], article') === article
-            && !node.closest?.('[role="group"]'));
-      }
-    }
-    if (!userName) continue;
-    let headerRow = null;
-    let el = (caretBtn || userName).parentElement;
-    while (el && el !== article) {
-      const cs = getComputedStyle(el);
-      if (cs.display === 'flex' && cs.flexDirection === 'row'
-        && el.contains(userName) && (caretBtn || el.children.length > 1)) {
-        headerRow = el;
-        break;
-      }
-      el = el.parentElement;
-    }
-    if (!headerRow && userName.parentElement && userName.parentElement !== article) {
-      const cs = getComputedStyle(userName.parentElement);
-      if (cs.display === 'flex' && cs.flexDirection === 'row') {
-        headerRow = userName.parentElement;
-      }
-    }
-    if (!headerRow) continue;
-
-    // Only mark scored after we confirmed headerRow is valid
-    article.setAttribute('data-xvm-scored', '1');
-    article.setAttribute('data-xvm-scored-id', tweetId);
-
-    const { velocity, score } = computeScore(data);
+  const buildBadgeElement = (itemData) => {
+    const { velocity, score } = computeScore(itemData);
     // 🌱 normal | 🚀 trending | 🔥 viral
     const prefix = velocity >= velocityThresholds.viral ? '\u{1F525}' : velocity >= velocityThresholds.trending ? '\u{1F680}' : '\u{1F331}';
     const colorClass = velocity >= velocityThresholds.viral ? 'xvm-badge--red' : velocity >= velocityThresholds.trending ? 'xvm-badge--orange' : 'xvm-badge--green';
     const velocityLabel = formatVelocity(velocity);
-    if (!prefix || !velocityLabel) continue;
+    if (!prefix || !velocityLabel) return null;
 
     const badge = document.createElement('span');
     badge.className = `xvm-badge ${colorClass}`;
@@ -1413,7 +1367,7 @@ function renderBadges() {
     badge.dataset.velocity = velocityLabel;
 
     // Tooltip: show/hide a single shared fixed element
-    const postedDate = new Date(data.createdAt);
+    const postedDate = new Date(itemData.createdAt);
     const postedStr = postedDate.getFullYear() + ':' +
       String(postedDate.getMonth() + 1).padStart(2, '0') + ':' +
       String(postedDate.getDate()).padStart(2, '0') + ' ' +
@@ -1421,11 +1375,11 @@ function renderBadges() {
       String(postedDate.getMinutes()).padStart(2, '0') + ':' +
       String(postedDate.getSeconds()).padStart(2, '0');
     const tooltipContent =
-      `${i18n('contentViews')}: ${data.views.toLocaleString()}\n` +
-      `${i18n('contentLikes')}: ${data.likes.toLocaleString()}\n` +
-      `${i18n('contentRetweets')}: ${data.retweets.toLocaleString()}\n` +
-      `${i18n('contentReplies')}: ${data.replies.toLocaleString()}\n` +
-      `${i18n('contentBookmarks')}: ${data.bookmarks.toLocaleString()}\n` +
+      `${i18n('contentViews')}: ${itemData.views.toLocaleString()}\n` +
+      `${i18n('contentLikes')}: ${itemData.likes.toLocaleString()}\n` +
+      `${i18n('contentRetweets')}: ${itemData.retweets.toLocaleString()}\n` +
+      `${i18n('contentReplies')}: ${itemData.replies.toLocaleString()}\n` +
+      `${i18n('contentBookmarks')}: ${itemData.bookmarks.toLocaleString()}\n` +
       `${i18n('contentVelocity')}: ${velocityLabel}/h\n` +
       `${i18n('contentViralScore')}: ${score}/100\n` +
       `${i18n('contentPosted')}: ${postedStr}`;
@@ -1452,10 +1406,116 @@ function renderBadges() {
       hideTooltip();
     });
 
-    if (headerRow.children.length <= 1 && typeof headerRow.appendChild === 'function') {
-      headerRow.appendChild(badge);
-    } else {
-      headerRow.insertBefore(badge, headerRow.lastElementChild);
+    return badge;
+  };
+
+  const articles = document.querySelectorAll('article[data-testid="tweet"], article');
+  for (const article of articles) {
+    if (article.tagName === 'ARTICLE' && article.getAttribute?.('data-testid') !== 'tweet'
+      && !article.querySelector?.('a[href*="/status/"], [data-engagement-action], .x-middot-group')) {
+      continue;
+    }
+    const tweetId = getTweetIdFromArticle(article);
+    if (!tweetId) continue;
+    const data = getTweetDataForArticle(article, tweetId);
+    if (!data) continue;
+
+    const alreadyScored = article.hasAttribute('data-xvm-scored')
+      && article.getAttribute('data-xvm-scored-id') === tweetId;
+
+    if (!alreadyScored) {
+      if (article.hasAttribute('data-xvm-scored')) {
+        article.querySelectorAll(':scope .xvm-badge').forEach((badge) => {
+          if (!badge.closest || badge.closest('article[data-testid="tweet"], article') === article) {
+            badge.remove();
+          }
+        });
+        article.removeAttribute('data-xvm-scored');
+      }
+
+      const own = (selector) => Array.from(article.querySelectorAll(selector))
+        .find((node) => node.closest('article[data-testid="tweet"], article') === article);
+      let caretBtn = own('[data-testid="caret"]');
+      let userName = own('[data-testid="User-Name"]');
+      if (!userName) {
+        userName = own('.x-middot-group');
+        if (!caretBtn) {
+          caretBtn = Array.from(article.querySelectorAll('button[data-slot="xds-menu-trigger"]'))
+            .find((node) => node.closest('article[data-testid="tweet"], article') === article
+              && !node.closest?.('[role="group"]'));
+        }
+      }
+      if (userName) {
+        let headerRow = null;
+        let el = (caretBtn || userName).parentElement;
+        while (el && el !== article) {
+          const cs = getComputedStyle(el);
+          if (cs.display === 'flex' && cs.flexDirection === 'row'
+            && el.contains(userName) && (caretBtn || el.children.length > 1)) {
+            headerRow = el;
+            break;
+          }
+          el = el.parentElement;
+        }
+        if (!headerRow && userName.parentElement && userName.parentElement !== article) {
+          const cs = getComputedStyle(userName.parentElement);
+          if (cs.display === 'flex' && cs.flexDirection === 'row') {
+            headerRow = userName.parentElement;
+          }
+        }
+        if (headerRow) {
+          // Only mark scored after we confirmed headerRow is valid
+          article.setAttribute('data-xvm-scored', '1');
+          article.setAttribute('data-xvm-scored-id', tweetId);
+
+          const { velocity } = computeScore(data);
+          const prefix = velocity >= velocityThresholds.viral ? '\u{1F525}' : velocity >= velocityThresholds.trending ? '\u{1F680}' : '\u{1F331}';
+          const velocityLabel = formatVelocity(velocity);
+          if (!prefix || !velocityLabel) continue;
+          const badge = buildBadgeElement(data);
+          if (!badge) continue;
+          if (headerRow.children.length <= 1 && typeof headerRow.appendChild === 'function') {
+            headerRow.appendChild(badge);
+          } else {
+            headerRow.insertBefore(badge, headerRow.lastElementChild);
+          }
+        }
+      }
+    }
+
+    // Legacy X renders quoted tweets inside a <div role="link"> card rather than
+    // a nested <article>. Mount the quoted tweet's own velocity badge there when
+    // its metrics were captured from quoted_status_result.
+    if (data.quotedTweetId) {
+      const quotedData = tweetDataStore.get(data.quotedTweetId);
+      if (quotedData) {
+        const quoteCard = Array.from(article.querySelectorAll('div[role="link"]'))
+          .find((node) => (!node.closest || node.closest('article[data-testid="tweet"], article') === article)
+            && node.querySelector?.('[data-testid="User-Name"]'));
+        if (quoteCard) {
+          const quoteScored = quoteCard.hasAttribute?.('data-xvm-scored')
+            && quoteCard.getAttribute?.('data-xvm-scored-id') === data.quotedTweetId;
+          if (!quoteScored) {
+            quoteCard.querySelectorAll?.(':scope .xvm-badge')?.forEach((b) => b.remove());
+            const qUserName = quoteCard.querySelector('[data-testid="User-Name"]');
+            let qHeaderRow = null;
+            let qEl = qUserName?.parentElement;
+            while (qEl && qEl !== quoteCard) {
+              const cs = getComputedStyle(qEl);
+              if (cs.display === 'flex' && cs.flexDirection === 'row' && qEl.contains(qUserName)) {
+                qHeaderRow = qEl;
+              }
+              qEl = qEl.parentElement;
+            }
+            if (qHeaderRow) {
+              quoteCard.setAttribute?.('data-xvm-scored', '1');
+              quoteCard.setAttribute?.('data-xvm-scored-id', data.quotedTweetId);
+              const qBadge = buildBadgeElement(quotedData);
+              if (qBadge) qHeaderRow.appendChild(qBadge);
+            }
+          }
+        }
+      }
     }
   }
 

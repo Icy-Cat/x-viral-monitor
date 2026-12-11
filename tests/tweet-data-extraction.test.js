@@ -832,3 +832,110 @@ it('captures share context and builds markdown from new X article DOM without da
   expect(md).toContain('[Adrian Punk (@AdrianPunk115)](https://x.com/AdrianPunk115/status/2128805551626981833)');
   expect(md).toContain('2026-12-04 18:56');
 });
+
+it('mounts a velocity badge on a legacy quoted tweet card (div[role="link"]) using quotedTweetId', () => {
+  const outerBadges = [];
+  const quoteBadges = [];
+  const outerEmptySlot = {};
+  const outerHeaderRow = {
+    children: [{}, outerEmptySlot],
+    lastElementChild: outerEmptySlot,
+    contains: (n) => n === outerUserName,
+    insertBefore: (badge) => { outerBadges.push(badge); },
+  };
+  const outerUserName = {
+    parentElement: outerHeaderRow,
+    closest: () => article,
+  };
+  const quoteHeaderRow = {
+    children: [{}, {}],
+    contains: (n) => n === quoteUserName,
+    appendChild: (badge) => { quoteBadges.push(badge); },
+  };
+  const quoteUserNameWrap = { parentElement: quoteHeaderRow };
+  const quoteUserName = { parentElement: quoteUserNameWrap };
+  const quoteCardAttrs = new Map();
+  const quoteCard = {
+    hasAttribute: (k) => quoteCardAttrs.has(k),
+    getAttribute: (k) => quoteCardAttrs.get(k) || null,
+    setAttribute: (k, v) => quoteCardAttrs.set(k, v),
+    closest: () => article,
+    querySelector: (sel) => (sel === '[data-testid="User-Name"]' ? quoteUserName : null),
+    querySelectorAll: () => [],
+  };
+  quoteHeaderRow.parentElement = quoteCard;
+
+  const articleAttrs = new Map();
+  const article = {
+    hasAttribute: (k) => articleAttrs.has(k),
+    getAttribute: (k) => articleAttrs.get(k) || null,
+    setAttribute: (k, v) => articleAttrs.set(k, v),
+    removeAttribute: (k) => articleAttrs.delete(k),
+    querySelectorAll(sel) {
+      if (sel === '[data-testid="User-Name"]') return [outerUserName];
+      if (sel === 'div[role="link"]') return [quoteCard];
+      return [];
+    },
+  };
+  outerHeaderRow.parentElement = article;
+
+  const tweetDataStore = new Map([
+    ['2131169627132805389', {
+      id: '2131169627132805389',
+      quotedTweetId: '2131000000000000001',
+      views: 877,
+      likes: 17,
+      retweets: 0,
+      replies: 4,
+      bookmarks: 0,
+      createdAt: '2026-12-11T05:00:00.000Z',
+    }],
+    ['2131000000000000001', {
+      id: '2131000000000000001',
+      views: 5400,
+      likes: 48,
+      retweets: 3,
+      replies: 10,
+      bookmarks: 29,
+      createdAt: '2026-12-11T04:00:00.000Z',
+    }],
+  ]);
+
+  const document = {
+    querySelectorAll: () => [article],
+    createElement: () => ({ dataset: {}, addEventListener() {} }),
+  };
+
+  const renderBadges = Function(
+    'document',
+    'tweetDataStore',
+    'getComputedStyle',
+    `
+      const velocityThresholds = { trending: 1000, viral: 10000 };
+      const leaderboardEnabled = false;
+      const getTweetIdFromArticle = () => '2131169627132805389';
+      const getTweetDataForArticle = (_article, id) => tweetDataStore.get(id);
+      const computeScore = (d) => ({ velocity: d.views === 5400 ? 675 : 124, score: 20 });
+      const formatVelocity = String;
+      const i18n = (key) => key;
+      const getTooltip = () => ({ contains: () => false, style: {} });
+      const hideTooltip = () => {};
+      const renderBookmarkTimelineBadges = () => {};
+      const renderBookmarkCounts = () => {};
+      const renderLeaderboard = () => {};
+      ${renderBadgesSource}
+      return renderBadges;
+    `,
+  )(document, tweetDataStore, (node) => ({
+    display: (node === outerHeaderRow || node === quoteHeaderRow) ? 'flex' : 'block',
+    flexDirection: (node === outerHeaderRow || node === quoteHeaderRow) ? 'row' : 'column',
+  }));
+
+  renderBadges();
+
+  expect(outerBadges).toHaveLength(1);
+  expect(outerBadges[0].dataset.velocity).toBe('124');
+  expect(quoteBadges).toHaveLength(1);
+  expect(quoteBadges[0].dataset.velocity).toBe('675');
+  expect(quoteCard.getAttribute('data-xvm-scored-id')).toBe('2131000000000000001');
+});
