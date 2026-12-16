@@ -1035,3 +1035,164 @@ it('reads views from role=group or analytics text and mounts badge via [data-anc
   expect(inserted).toHaveLength(1);
   expect(inserted[0].dataset.velocity).toBe('88');
 });
+
+it('matches new x-web /graphql endpoints without trailing slash and parses Relay tweet schema without legacy', () => {
+  const graphqlReMatch = source.match(/const GRAPHQL_RE = (\/[^;]+;)/);
+  expect(graphqlReMatch).not.toBeNull();
+  const GRAPHQL_RE = Function(`return ${graphqlReMatch[1]}`)();
+
+  expect(GRAPHQL_RE.test('https://x.com/graphql')).toBe(true);
+  expect(GRAPHQL_RE.test('https://x.com/graphql?op=HomeTimeline')).toBe(true);
+  expect(GRAPHQL_RE.test('https://x.com/i/api/graphql')).toBe(true);
+  expect(GRAPHQL_RE.test('https://x.com/i/api/graphql/abc123/HomeTimeline')).toBe(true);
+
+  const relayTweet = {
+    rest_id: '2133025485601026403',
+    core: { user_results: { result: { core: { screen_name: 'relay_author' } } } },
+    details: {
+      full_text: 'New x-web Relay home timeline tweet',
+      created_at_ms: 1797390000000,
+    },
+    counts: {
+      favorite_count: 14,
+      retweet_count: 3,
+      reply_count: 5,
+      bookmark_count: 2,
+    },
+    views: { count: '4200' },
+    quoted_tweet_results: {
+      result: {
+        rest_id: '2133000000000000001',
+        core: { user_results: { result: { core: { screen_name: 'quoted_author' } } } },
+        details: {
+          full_text: 'Quoted relay tweet',
+          created_at_ms: 1797386400000,
+        },
+        counts: { favorite_count: 9 },
+        views: { count: '1800' },
+      },
+    },
+  };
+
+  const parsed = extractTweetData(relayTweet);
+  expect(parsed).toMatchObject({
+    id: '2133025485601026403',
+    screenName: 'relay_author',
+    quotedTweetId: '2133000000000000001',
+    views: 4200,
+    likes: 14,
+    retweets: 3,
+    replies: 5,
+    bookmarks: 2,
+    createdAt: new Date(1797390000000).toISOString(),
+    text: 'New x-web Relay home timeline tweet',
+  });
+
+  const tweetDataStore = new Map();
+  let renderCalls = 0;
+  const scanForTweets = Function(
+    'tweetDataStore',
+    'extractTweetData',
+    'renderBadges',
+    `${scanForTweetsSource}; return scanForTweets;`,
+  )(tweetDataStore, extractTweetData, () => { renderCalls += 1; });
+
+  scanForTweets({
+    data: {
+      home: {
+        home_timeline_urt: {
+          instructions: [
+            {
+              __typename: 'TimelineAddEntries',
+              entries: [
+                {
+                  entry_id: 'tweet-2133025485601026403',
+                  content: { content: { tweet_results: { result: relayTweet } } },
+                },
+                {
+                  entry_id: 'promoted-tweet-9999999999999999999',
+                  content: {
+                    content: {
+                      tweet_results: {
+                        result: {
+                          rest_id: '9999999999999999999',
+                          details: { full_text: 'ad', created_at_ms: 1797390000000 },
+                          views: { count: '500000' },
+                        },
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    },
+  });
+
+  expect(tweetDataStore.get('2133025485601026403')?.views).toBe(4200);
+  expect(tweetDataStore.get('2133000000000000001')?.views).toBe(1800);
+  expect(tweetDataStore.has('9999999999999999999')).toBe(false);
+  expect(renderCalls).toBeGreaterThan(0);
+});
+
+it('extracts GraphQL payloads from x-web streaming SSR Result.Ok script chunks and recognizes direct Tweet nodes', () => {
+  const ssrStart = source.indexOf('const SSR_RESULT_OK_RE =');
+  const ssrEnd = source.indexOf('\n(function initXWebSsrHarvester()', ssrStart);
+  const { extractSsrResultPayloads, isRelevantTweetJsonText } = Function(
+    `${source.slice(ssrStart, ssrEnd)}; return { extractSsrResultPayloads, isRelevantTweetJsonText };`,
+  )();
+
+  const payload = {
+    data: {
+      tweet_results: {
+        result: {
+          rest_id: '2133025485601026403',
+          details: { full_text: 'SSR first screen tweet', created_at_ms: 1797390000000 },
+          views: { count: '3100' },
+        },
+      },
+    },
+  };
+  const rawJson = JSON.stringify(payload);
+  expect(isRelevantTweetJsonText(rawJson)).toBe(true);
+  expect(isRelevantTweetJsonText('{"unrelated":"ok"}')).toBe(false);
+
+  const encoded = JSON.stringify(rawJson);
+  const scriptText = `$R[1]={kind:"Result.Ok",value:${encoded}};document.currentScript.remove();`;
+
+  const { payloads, lastIndex } = extractSsrResultPayloads(scriptText, 0);
+  expect(payloads).toHaveLength(1);
+  expect(payloads[0].body).toEqual(payload);
+  expect(payloads[0].raw).toBe(rawJson);
+  expect(lastIndex).toBeGreaterThan(0);
+
+  // Incremental re-scan from lastIndex does not duplicate already-parsed payloads.
+  const second = extractSsrResultPayloads(scriptText, lastIndex);
+  expect(second.payloads).toHaveLength(0);
+
+  // Direct __typename === 'Tweet' with alternative views field and snowflake createdAt fallback.
+  const tweetDataStore = new Map();
+  const scanForTweets = Function(
+    'tweetDataStore',
+    'extractTweetData',
+    'renderBadges',
+    `${scanForTweetsSource}; return scanForTweets;`,
+  )(tweetDataStore, extractTweetData, () => {});
+
+  scanForTweets({
+    normalized: {
+      t1: {
+        __typename: 'Tweet',
+        rest_id: '2133025485601026403',
+        ext_views: { count: '5600' },
+        counts: { favorite_count: 12 },
+      },
+    },
+  });
+  const direct = tweetDataStore.get('2133025485601026403');
+  expect(direct?.views).toBe(5600);
+  expect(direct?.likes).toBe(12);
+  expect(Date.parse(direct?.createdAt || '')).toBeGreaterThan(1700000000000);
+});

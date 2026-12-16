@@ -163,6 +163,7 @@
     { re: /\/i\/api\/graphql\/[^/]+\/UserTweets\b/,              scope: 'profile' },
     { re: /\/i\/api\/graphql\/[^/]+\/UserTweetsAndReplies\b/,    scope: 'profile' },
     { re: /\/i\/api\/graphql\/[^/]+\/TweetDetail\b/,             scope: 'status' },
+    { re: /\/(?:i\/api\/)?graphql(?:\?|$)/,                      scope: null },
   ];
 
   // === Net hook subscription ===
@@ -188,10 +189,12 @@
     for (const { re, scope } of ENDPOINT_MATCHERS) {
       window.__xvmNet.onResponse(re, async ({ response, source }) => {
         if (!gateOpen()) return;
+        const effectiveScope = scope || scopeFromPath();
+        if (!effectiveScope) return;
         // Always broadcast the active GraphQL scope so the leaderboard's
         // hot toggle reflects the actual data source.
-        _lastActiveScope = scope;
-        window.postMessage({ type: 'XVM_RATE_FILTER_ACTIVE_SCOPE', scope }, '*');
+        _lastActiveScope = effectiveScope;
+        window.postMessage({ type: 'XVM_RATE_FILTER_ACTIVE_SCOPE', scope: effectiveScope }, '*');
         // Always scan + populate decisions even when the scope is OFF.
         // Otherwise toggling the scope ON later finds an empty decisions
         // map (the responses that built the current DOM were discarded)
@@ -203,7 +206,7 @@
           if (source === 'fetch') data = await response.clone().json();
           else data = response.json();
         } catch (_) { return; }
-        scanForTweets(data, scope);
+        scanForTweets(data, effectiveScope);
         // Batch with MutationObserver fires — multiple GraphQL responses
         // arriving back-to-back (e.g. cold-start replay) become one
         // applyHidesNow rather than N synchronous DOM passes.
@@ -243,19 +246,32 @@
 
   function extractRaw(result) {
     const tweet = result.tweet || result;
-    const legacy = tweet?.legacy;
-    if (!legacy?.id_str) return null;
-    const rt = legacy.retweeted_status_result?.result;
+    const legacy = tweet?.legacy || {};
+    const details = tweet?.details || null;
+    const id = String(legacy.id_str || tweet?.rest_id || '');
+    if (!id || (!tweet?.legacy && !details && !tweet?.counts)) return null;
+    const rt = legacy.retweeted_status_result?.result || tweet?.retweeted_status_results?.result;
     if (rt) return extractRaw(rt);
     // Tweets whose view counter is disabled / missing used to slip
     // through the filter entirely (return null). Treat them as 0 views
     // so the rate threshold catches them — a tweet hiding its view
     // count is a strong negative signal for a velocity filter.
-    const views = parseInt(tweet.views?.count, 10) || 0;
+    const rawViews = tweet.views?.count ?? tweet.view_count?.count ?? tweet.ext_views?.count ?? tweet.counts?.views?.count ?? tweet.counts?.views;
+    const views = parseInt(rawViews, 10) || 0;
+    const rawCreated = legacy.created_at ?? details?.created_at_ms ?? tweet.created_at;
+    let createdAt = '';
+    if (typeof rawCreated === 'number' && Number.isFinite(rawCreated) && rawCreated > 0) {
+      createdAt = new Date(rawCreated < 1e12 ? rawCreated * 1000 : rawCreated).toISOString();
+    } else if (typeof rawCreated === 'string' && /^\d{10,16}$/.test(rawCreated)) {
+      const n = Number(rawCreated);
+      createdAt = new Date(n < 1e12 ? n * 1000 : n).toISOString();
+    } else if (typeof rawCreated === 'string') {
+      createdAt = rawCreated;
+    }
     return {
-      id: legacy.id_str,
+      id,
       views,
-      createdAt: legacy.created_at,
+      createdAt,
       isArticle: !!tweet.article?.article_results?.result,
     };
   }

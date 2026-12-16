@@ -35,6 +35,7 @@
     /\/i\/api\/graphql\/[^/]+\/UserTweets\b/,
     /\/i\/api\/graphql\/[^/]+\/UserTweetsAndReplies\b/,
     /\/i\/api\/graphql\/[^/]+\/TweetDetail\b/,
+    /\/(?:i\/api\/)?graphql(?:\?|$)/,
   ];
   const INTERESTING_FIELDS = new Set(['name', 'screen_name', 'bio', 'location', 'content', 'url']);
 
@@ -195,17 +196,23 @@
 
   function extractTweet(result) {
     const tweet = result?.tweet || result;
-    const legacy = tweet?.legacy;
-    if (!legacy) return null;
-    const rt = legacy.retweeted_status_result?.result;
+    const legacy = tweet?.legacy || {};
+    const details = tweet?.details || null;
+    const id = String(legacy.id_str || tweet?.rest_id || '');
+    if (!id || (!tweet?.legacy && !details && !tweet?.counts)) return null;
+    const rt = legacy.retweeted_status_result?.result || tweet?.retweeted_status_results?.result;
     if (rt) return extractTweet(rt);
     const user = tweet.core?.user_results?.result || {};
     const userLegacy = user.legacy || {};
     const urls = extractUrls(legacy, userLegacy, user);
+    const rawCreated = legacy.created_at ?? details?.created_at_ms ?? tweet.created_at;
+    const createdAt = typeof rawCreated === 'number' && Number.isFinite(rawCreated) && rawCreated > 0
+      ? new Date(rawCreated < 1e12 ? rawCreated * 1000 : rawCreated).toISOString()
+      : String(rawCreated || '');
     return {
-      id: legacy.id_str,
-      content: legacy.full_text || '',
-      createdAt: legacy.created_at || '',
+      id,
+      content: details?.full_text || legacy.full_text || '',
+      createdAt,
       urls,
       author: {
         id: user.rest_id || userLegacy.id_str || '',
@@ -216,7 +223,7 @@
         avatar: user.avatar?.image_url || userLegacy.profile_image_url_https || '',
         following: user.relationship_perspectives?.following === true || userLegacy.following === true,
       },
-      possiblySensitive: legacy.possibly_sensitive === true || userLegacy.possibly_sensitive === true,
+      possiblySensitive: legacy.possibly_sensitive === true || tweet.possibly_sensitive === true || userLegacy.possibly_sensitive === true,
       promoted: !!tweet.promotedMetadata || !!tweet.promoted_metadata,
       source: 'graphql',
     };

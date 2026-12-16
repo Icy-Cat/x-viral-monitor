@@ -98,10 +98,11 @@ describe('#45 popup tabs structure (mock A)', () => {
   });
 
   it('captures delegated-account GraphQL URLs for badge data', () => {
-    const re = /\/(?:i\/api\/)?graphql\//;
+    const re = /\/(?:i\/api\/)?graphql(?:\/|\?|$)/;
     expect(re.test('https://x.com/i/api/graphql/abc/HomeTimeline')).toBe(true);
     expect(re.test('https://api.x.com/graphql/abc/HomeTimeline')).toBe(true);
-    expect(contentJs).toMatch(/const GRAPHQL_RE = \/\\\/\(\?:i\\\/api\\\/\)\?graphql\\\//);
+    expect(re.test('https://x.com/graphql')).toBe(true);
+    expect(contentJs).toMatch(/const GRAPHQL_RE = \/\\\/\(\?:i\\\/api\\\/\)\?graphql\(\?:\\\/\|\\\?\|\$\)\//);
   });
 
   it('keeps recycled leaderboard jumps inside the current timeline', () => {
@@ -768,11 +769,11 @@ describe('#45 i18n lock-step (content.js i18n() ↔ bridge CONTENT_MESSAGE_KEYS 
     expect(missingJa, `popup.html references data-i18n keys missing from _locales/ja: ${missingJa.join(', ')}`).toEqual([]);
   });
 
-  it('keeps package and extension versions in sync for v1.18.21', () => {
-    expect(manifest.version).toBe('1.18.21');
-    expect(pkg.version).toBe('1.18.21');
-    expect(packageLock.version).toBe('1.18.21');
-    expect(packageLock.packages?.['']?.version).toBe('1.18.21');
+  it('keeps package and extension versions in sync for v1.18.22', () => {
+    expect(manifest.version).toBe('1.18.22');
+    expect(pkg.version).toBe('1.18.22');
+    expect(packageLock.version).toBe('1.18.22');
+    expect(packageLock.packages?.['']?.version).toBe('1.18.22');
   });
 
   it('renders the popup footer version from the extension manifest', () => {

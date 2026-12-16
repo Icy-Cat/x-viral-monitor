@@ -303,7 +303,7 @@ window.addEventListener('message', (event) => {
 window.postMessage({ type: 'XVM_REQUEST_SETTINGS' }, '*');
 
 // === Request Interception (fetch + XHR) ===
-const GRAPHQL_RE = /\/(?:i\/api\/)?graphql\//;
+const GRAPHQL_RE = /\/(?:i\/api\/)?graphql(?:\/|\?|$)/;
 const DEFAULT_GROK_COMMENT_PROMPT = '[推文内容]\n\n为我生成针对该推文的10条评论,每条评论用代码块包裹';
 const DEFAULT_GROK_PROMPT_TEMPLATES = [
   { id: 'default', name: '默认评论', prompt: DEFAULT_GROK_COMMENT_PROMPT },
@@ -522,6 +522,191 @@ window.__xvmNet?.onResponse(GRAPHQL_RE, async ({ url, response, source }) => {
     try { scanForTweets(response.json()); } catch (_) {}
   }
 });
+
+// Read-only streaming SSR payload harvester for 2026-12 x-web (TanStack Router + Relay).
+// On initial page load, x-web streams first-screen GraphQL JSON inside inline <script>
+// tags as `kind:"Result.Ok",value:"{\"data\":...}"` (and deserializes via JSON.parse)
+// before removing the script node synchronously. Combine both read-only paths with shared
+// signature deduplication so first-screen tweets are never missed and never double-scanned.
+const SSR_RESULT_OK_RE = /kind:"Result\.Ok",value:"((?:\\.|[^"\\])*)"/g;
+const SSR_MAX_SCRIPT_BYTES = 8 * 1024 * 1024;
+const SSR_MAX_JSON_PARSE_BYTES = 6 * 1024 * 1024;
+const SSR_MAX_PAYLOADS_PER_SCRIPT = 20;
+const SSR_MAX_SCRIPTS = 120;
+
+function isRelevantTweetJsonText(text) {
+  return typeof text === 'string' && (
+    text.includes('"created_at_ms"')
+    || text.includes('"ViewCountInfo"')
+    || text.includes('"ext_views"')
+    || text.includes('"view_count"')
+    || (text.includes('"views"') && text.includes('"rest_id"'))
+    || (text.includes('"tweet_results"') && text.includes('"views"'))
+  );
+}
+
+function extractSsrResultPayloads(text, startIndex = 0, maxPayloads = SSR_MAX_PAYLOADS_PER_SCRIPT) {
+  const payloads = [];
+  if (typeof text !== 'string' || !text || text.length > SSR_MAX_SCRIPT_BYTES) {
+    return { payloads, lastIndex: startIndex };
+  }
+  if (text.indexOf('Result.Ok', startIndex) === -1) {
+    return { payloads, lastIndex: startIndex };
+  }
+  const re = new RegExp(SSR_RESULT_OK_RE.source, 'g');
+  re.lastIndex = startIndex;
+  let lastIndex = startIndex;
+  let match;
+  while (payloads.length < maxPayloads && (match = re.exec(text)) !== null) {
+    lastIndex = re.lastIndex;
+    try {
+      const decoded = JSON.parse(`"${match[1]}"`);
+      if (typeof decoded === 'string' && decoded.includes('{')) {
+        const body = JSON.parse(decoded);
+        if (body && typeof body === 'object') payloads.push({ raw: decoded, body });
+      }
+    } catch (_) {}
+  }
+  return { payloads, lastIndex };
+}
+
+(function initXWebSsrHarvester() {
+  if (typeof document === 'undefined') return;
+  const seenScripts = new WeakMap();
+  const seenSigs = new Set();
+  let scriptsScanned = 0;
+  let observer = null;
+  let followupTimer = null;
+  let inInternalParse = false;
+
+  const rememberSig = (text) => {
+    const sig = `${text.length}:${text.slice(0, 64)}:${text.slice(-64)}`;
+    if (seenSigs.has(sig)) return false;
+    seenSigs.add(sig);
+    if (seenSigs.size > 160) {
+      let drop = seenSigs.size - 100;
+      for (const k of seenSigs) {
+        if (drop-- <= 0) break;
+        seenSigs.delete(k);
+      }
+    }
+    return true;
+  };
+
+  // Lightweight, non-blocking JSON.parse observer for x-web SSR deserialization.
+  // Returns the native parsed result synchronously and defers scanForTweets to a macrotask.
+  try {
+    if (!window.__xvmJsonParseHooked && typeof JSON?.parse === 'function') {
+      window.__xvmJsonParseHooked = true;
+      const origJsonParse = JSON.parse;
+      JSON.parse = function xvmJsonParse(text, reviver) {
+        const result = origJsonParse.call(this, text, reviver);
+        if (
+          !inInternalParse
+          && reviver === undefined
+          && typeof text === 'string'
+          && text.length >= 256
+          && text.length <= SSR_MAX_JSON_PARSE_BYTES
+          && result
+          && typeof result === 'object'
+          && isRelevantTweetJsonText(text)
+          && rememberSig(text)
+        ) {
+          setTimeout(() => {
+            try { scanForTweets(result); } catch (_) {}
+          }, 0);
+        }
+        return result;
+      };
+    }
+  } catch (_) {}
+
+  const isInlineScript = (node) => Boolean(
+    node
+    && typeof node === 'object'
+    && String(node.nodeName || node.tagName || '').toUpperCase() === 'SCRIPT'
+    && !node.hasAttribute?.('src'),
+  );
+
+  const scanScript = (script) => {
+    if (!isInlineScript(script)) return;
+    let cursor = seenScripts.get(script);
+    if (!cursor) {
+      if (scriptsScanned >= SSR_MAX_SCRIPTS) return;
+      scriptsScanned += 1;
+      cursor = { length: 0, lastIndex: 0, payloads: 0 };
+      seenScripts.set(script, cursor);
+    }
+    const text = script.textContent || '';
+    if (text.length <= cursor.length) return;
+    cursor.length = text.length;
+    const remaining = SSR_MAX_PAYLOADS_PER_SCRIPT - cursor.payloads;
+    if (remaining <= 0) return;
+    let extracted;
+    inInternalParse = true;
+    try {
+      extracted = extractSsrResultPayloads(text, cursor.lastIndex, remaining);
+    } finally {
+      inInternalParse = false;
+    }
+    cursor.lastIndex = extracted.lastIndex;
+    cursor.payloads += extracted.payloads.length;
+    for (const item of extracted.payloads) {
+      if (!rememberSig(item.raw)) continue;
+      try { scanForTweets(item.body); } catch (_) {}
+    }
+  };
+
+  const scanExistingScripts = () => {
+    try {
+      for (const script of document.querySelectorAll('script:not([src])')) {
+        scanScript(script);
+      }
+    } catch (_) {}
+  };
+
+  const stopObserver = () => {
+    if (observer) {
+      try { observer.disconnect(); } catch (_) {}
+      observer = null;
+    }
+  };
+
+  try {
+    if (typeof MutationObserver === 'function') {
+      observer = new MutationObserver((records) => {
+        for (const rec of records) {
+          if (rec.target && isInlineScript(rec.target)) scanScript(rec.target);
+          for (const node of rec.addedNodes || []) {
+            if (isInlineScript(node)) {
+              scanScript(node);
+            } else if (node?.querySelectorAll) {
+              for (const nested of node.querySelectorAll('script:not([src])')) {
+                scanScript(nested);
+              }
+            }
+          }
+        }
+      });
+      observer.observe(document.documentElement || document, { childList: true, subtree: true });
+    }
+  } catch (_) {}
+
+  scanExistingScripts();
+  const finishHarvest = () => {
+    scanExistingScripts();
+    if (followupTimer) clearTimeout(followupTimer);
+    followupTimer = setTimeout(() => {
+      scanExistingScripts();
+      stopObserver();
+    }, 1500);
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', finishHarvest, { once: true });
+  } else {
+    finishHarvest();
+  }
+})();
 // Ad prune + bookmark inject are separate patch subscribers. Match ONLY the
 // timeline ops they need so other GraphQL (BookmarkFoldersSlice, Viewer, …)
 // never enters response.clone().json() rewrite — MAIN-world callers like
@@ -690,10 +875,13 @@ function scanForTweets(obj) {
   const result = obj.tweet_results?.result
     || obj.tweetResult?.result
     || obj.tweetResults?.result
-    || obj.quoted_status_result?.result;
+    || obj.quoted_status_result?.result
+    || obj.quoted_tweet_results?.result
+    || obj.retweeted_status_results?.result
+    || (obj.__typename === 'Tweet' ? obj : null);
   if (result) {
     const data = extractTweetData(result);
-    if (data) {
+    if (data && !promotedTweetIds.has(data.id)) {
       tweetDataStore.set(data.id, data);
       found = true;
     }
@@ -719,8 +907,10 @@ const promotedTweetIds = new Set();
 
 function promotedTweetIdFrom(obj) {
   if (!obj || typeof obj !== 'object') return null;
-  const itemContent = obj.content?.itemContent || obj.itemContent || obj;
+  const itemContent = obj.content?.itemContent || obj.content?.content || obj.itemContent || obj;
   const promoted = /^promoted-/i.test(String(obj.entryId || ''))
+    || /^promoted-/i.test(String(obj.entry_id || ''))
+    || String(obj.entryId || obj.entry_id || '').includes('promoted-tweet')
     || !!itemContent.promotedMetadata
     || !!itemContent.promoted_metadata;
   if (!promoted) return null;
@@ -735,15 +925,57 @@ function promotedTweetIdFrom(obj) {
 
 function extractTweetData(result) {
   const tweet = result.tweet || result;
-  const legacy = tweet.legacy;
-  if (!legacy) return null;
+  const legacy = tweet.legacy || {};
+  const details = tweet.details || null;
+  const counts = tweet.counts || null;
+  if (!tweet.legacy && !details && !counts && !tweet.rest_id) return null;
 
-  const viewCount = parseInt(tweet.views?.count, 10);
-  if (!viewCount || tweet.views?.state !== 'EnabledWithCount') return null;
+  const rawViews = tweet.views?.count
+    ?? tweet.view_count?.count
+    ?? tweet.view_counts?.count
+    ?? tweet.ext_views?.count
+    ?? tweet.views_info?.count
+    ?? tweet.view_count_info?.count
+    ?? counts?.views?.count
+    ?? counts?.views
+    ?? counts?.view_count?.count
+    ?? counts?.view_count
+    ?? details?.views?.count
+    ?? details?.views
+    ?? tweet.view_count
+    ?? legacy.ext_views?.count
+    ?? legacy.view_count
+    ?? legacy.views_count;
+  const viewCount = parseInt(rawViews, 10);
+  if (!viewCount) return null;
+  if (tweet.views?.state && tweet.views.state !== 'EnabledWithCount' && tweet.views?.count === rawViews) return null;
 
-  if (legacy.promotedMetadata || tweet.promotedMetadata) return null;
+  if (legacy?.promotedMetadata || tweet.promotedMetadata || tweet.promoted_metadata) return null;
 
-  const tweetId = legacy.id_str;
+  const tweetId = String(legacy?.id_str || tweet.rest_id || '');
+  if (!tweetId) return null;
+  const rawCreatedAt = legacy?.created_at ?? details?.created_at_ms ?? tweet.created_at;
+  let createdAt = '';
+  if (typeof rawCreatedAt === 'number' && Number.isFinite(rawCreatedAt) && rawCreatedAt > 0) {
+    const ms = rawCreatedAt < 1e12 ? rawCreatedAt * 1000 : rawCreatedAt;
+    createdAt = new Date(ms).toISOString();
+  } else if (typeof rawCreatedAt === 'string' && /^\d{10,16}$/.test(rawCreatedAt)) {
+    const num = Number(rawCreatedAt);
+    const ms = num < 1e12 ? num * 1000 : num;
+    createdAt = new Date(ms).toISOString();
+  } else if (typeof rawCreatedAt === 'string') {
+    createdAt = rawCreatedAt;
+  }
+  if (!createdAt && /^\d{15,20}$/.test(tweetId)) {
+    try {
+      const ms = Number((BigInt(tweetId) >> 22n) + 1288834974657n);
+      if (Number.isFinite(ms) && ms > 1288834974657 && ms <= Date.now() + 86400000) {
+        createdAt = new Date(ms).toISOString();
+      }
+    } catch (_) {}
+  }
+  if (!createdAt) return null;
+
   const screenName = tweet.core?.user_results?.result?.legacy?.screen_name
     || tweet.core?.user_results?.result?.core?.screen_name
     || '';
@@ -760,7 +992,7 @@ function extractTweetData(result) {
   };
 
   const urlMap = {};
-  for (const u of legacy.entities?.urls || []) {
+  for (const u of legacy?.entities?.urls || details?.entities?.urls || []) {
     if (u?.url && u.expanded_url) urlMap[u.url] = normalizeExpanded(u.expanded_url);
   }
 
@@ -778,7 +1010,8 @@ function extractTweetData(result) {
     articleMd = buildArticleMarkdown(articleResult);
     articleTitle = articleResult.title || articleResult.preview_text || '';
   }
-  for (const m of legacy.extended_entities?.media || legacy.entities?.media || []) {
+  const mediaList = legacy?.extended_entities?.media || legacy?.entities?.media || tweet.media_entities2 || [];
+  for (const m of mediaList) {
     if (!m?.url) continue;
     if (m.type === 'photo') {
       urlMap[m.url] = `![](${m.media_url_https})`;
@@ -793,28 +1026,32 @@ function extractTweetData(result) {
     }
   }
 
-  const quotedResult = tweet.quoted_status_result?.result;
+  const quotedResult = tweet.quoted_status_result?.result || tweet.quoted_tweet_results?.result;
   const quotedTweet = quotedResult?.tweet || quotedResult;
   const quotedTweetId = String(
-    legacy.quoted_status_id_str
+    legacy?.quoted_status_id_str
+    || tweet.quoted_tweet_results?.rest_id
     || quotedTweet?.rest_id
     || quotedTweet?.legacy?.id_str
     || ''
   );
 
   return {
-    id: legacy.id_str,
+    id: tweetId,
     screenName,
-    inReplyToStatusId: legacy.in_reply_to_status_id_str || '',
-    inReplyToScreenName: legacy.in_reply_to_screen_name || '',
+    inReplyToStatusId: legacy.in_reply_to_status_id_str || tweet.reply_to_results?.rest_id || '',
+    inReplyToScreenName: legacy.in_reply_to_screen_name
+      || tweet.reply_to_user_results?.result?.core?.screen_name
+      || tweet.reply_to_user_results?.result?.legacy?.screen_name
+      || '',
     quotedTweetId,
     views: viewCount,
-    likes: legacy.favorite_count || 0,
-    retweets: legacy.retweet_count || 0,
-    replies: legacy.reply_count || 0,
-    bookmarks: legacy.bookmark_count || 0,
-    createdAt: legacy.created_at,
-    text: noteText || legacy.full_text || '',
+    likes: counts?.favorite_count ?? legacy?.favorite_count ?? 0,
+    retweets: counts?.retweet_count ?? legacy?.retweet_count ?? 0,
+    replies: counts?.reply_count ?? legacy?.reply_count ?? 0,
+    bookmarks: counts?.bookmark_count ?? legacy?.bookmark_count ?? 0,
+    createdAt,
+    text: noteText || details?.full_text || legacy?.full_text || '',
     urlMap,
     articleMd,
     articleTitle,
