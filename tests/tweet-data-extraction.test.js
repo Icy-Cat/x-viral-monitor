@@ -939,3 +939,99 @@ it('mounts a velocity badge on a legacy quoted tweet card (div[role="link"]) usi
   expect(quoteBadges[0].dataset.velocity).toBe('675');
   expect(quoteCard.getAttribute('data-xvm-scored-id')).toBe('2131000000000000001');
 });
+
+it('reads views from role=group or analytics text and mounts badge via [data-anchor-to-hovered-child] on new X detail page', () => {
+  const domDataStart = source.indexOf('function getTweetDataForArticle(');
+  const domDataEnd = source.indexOf('\n// === Tooltip Container', domDataStart);
+  const tweetDataStore = new Map();
+  const article = {
+    tagName: 'ARTICLE',
+    getAttribute: () => null,
+    hasAttribute: () => false,
+    setAttribute() {},
+    parentElement: { closest: () => null },
+    querySelector: (sel) => (sel.includes('a[href*="/status/"]') ? analytics : null),
+    querySelectorAll(selector) {
+      const bySelector = {
+        'a[href*="/status/2133032142255063474/analytics"]': [analytics],
+        'a[href*="/status/2133032142255063474"]': [analytics],
+        '[role="group"]': [group],
+        '[data-engagement-action="reply"] button': [reply],
+        '[data-anchor-to-hovered-child]': [authorAnchor],
+      };
+      return bySelector[selector] || [];
+    },
+  };
+  const analytics = {
+    closest: () => article,
+    getAttribute: (name) => (name === 'href' ? 'https://x.com/0xlangeai/status/2133032142255063474/analytics' : null),
+    textContent: '88浏览',
+  };
+  const group = {
+    closest: () => article,
+    getAttribute: (name) => (name === 'aria-label' ? '4 条回复、88 次观看' : null),
+  };
+  const reply = {
+    closest: () => article,
+    getAttribute: (name) => (name === 'aria-label' ? '4 条回复。回复' : null),
+  };
+  const inserted = [];
+  const rightActions = {};
+  const headerRow = {
+    children: [{}, rightActions],
+    lastElementChild: rightActions,
+    parentElement: article,
+    contains: (node) => node === authorAnchor,
+    insertBefore: (badge) => { inserted.push(badge); },
+  };
+  const authorAnchor = {
+    parentElement: headerRow,
+    closest: () => article,
+  };
+
+  const getTweetDataForArticle = Function(
+    'tweetDataStore',
+    `${source.slice(domDataStart, domDataEnd)}; return getTweetDataForArticle;`,
+  )(tweetDataStore);
+
+  const data = getTweetDataForArticle(article, '2133032142255063474');
+  expect(data).toMatchObject({
+    id: '2133032142255063474',
+    screenName: '0xlangeai',
+    views: 88,
+    replies: 4,
+  });
+
+  const document = {
+    querySelectorAll: () => [article],
+    createElement: () => ({ dataset: {}, addEventListener() {} }),
+  };
+  const renderBadges = Function(
+    'document',
+    'tweetDataStore',
+    'getComputedStyle',
+    `
+      const velocityThresholds = { trending: 1000, viral: 10000 };
+      const leaderboardEnabled = false;
+      const getTweetIdFromArticle = () => '2133032142255063474';
+      const getTweetDataForArticle = (_article, id) => tweetDataStore.get(id);
+      const computeScore = () => ({ velocity: 88, score: 15 });
+      const formatVelocity = String;
+      const i18n = (key) => key;
+      const getTooltip = () => ({ contains: () => false, style: {} });
+      const hideTooltip = () => {};
+      const renderBookmarkTimelineBadges = () => {};
+      const renderBookmarkCounts = () => {};
+      const renderLeaderboard = () => {};
+      ${renderBadgesSource}
+      return renderBadges;
+    `,
+  )(document, tweetDataStore, (node) => ({
+    display: node === headerRow ? 'flex' : 'block',
+    flexDirection: node === headerRow ? 'row' : 'column',
+  }));
+
+  renderBadges();
+  expect(inserted).toHaveLength(1);
+  expect(inserted[0].dataset.velocity).toBe('88');
+});

@@ -1276,12 +1276,32 @@ function getTweetDataForArticle(article, tweetId) {
   const createdAt = matchingTime?.getAttribute?.('datetime') || snowflakeToIso(tweetId);
   if (!createdAt || !analytics) return null;
 
+  const parseCompactCount = (raw) => {
+    const text = String(raw || '').trim();
+    const m = text.match(/(\d+(?:[.,]\d+)?)\s*([kKmMbB万億亿千])?/);
+    if (!m) return 0;
+    const unit = (m[2] || '').toLowerCase();
+    if (!unit) return Number.parseInt(m[1].replace(/[.,]/g, ''), 10) || 0;
+    const num = Number.parseFloat(m[1].replace(',', '.'));
+    if (!Number.isFinite(num)) return 0;
+    const mult = unit === 'k' || unit === '千' ? 1e3
+      : unit === '万' ? 1e4
+      : unit === 'm' ? 1e6
+      : unit === '亿' || unit === '億' ? 1e8
+      : unit === 'b' ? 1e9
+      : 1;
+    return Math.round(num * mult);
+  };
   const group = own('[role="group"]');
   const groupLabel = String(group?.getAttribute('aria-label') || '');
   const groupCounts = groupLabel
     .match(/\d[\d.,\s\u00a0\u202f]*/g)
     ?.map((value) => Number.parseInt(value.replace(/\D/g, ''), 10) || 0) || [];
-  const bookmarkLabelMatch = groupLabel.match(/(\d[\d.,\s\u00a0\u202f]*)\s*(?:书签|書籤|bookmarks?|ブックマーク|북마크)/i);
+  const viewsLabelMatch = groupLabel.match(/(\d[\d.,\s\u00a0\u202f]*)\s*(?:次观看|次查看|次瀏覽|views?|件の表示|조회)/i);
+  const views = readCount(analytics)
+    || (viewsLabelMatch ? Number.parseInt(viewsLabelMatch[1].replace(/\D/g, ''), 10) || 0 : 0)
+    || parseCompactCount(analytics?.textContent);
+  const bookmarkLabelMatch = groupLabel.match(/(\d[\d.,\s\u00a0\u202f]*)\s*(?:书签|書籤|次?收藏|bookmarks?|ブックマーク|북마크)/i);
   const bookmarks = bookmarkLabelMatch
     ? Number.parseInt(bookmarkLabelMatch[1].replace(/\D/g, ''), 10) || 0
     : (groupCounts.length >= 5 ? groupCounts[groupCounts.length - 2] : 0);
@@ -1299,7 +1319,7 @@ function getTweetDataForArticle(article, tweetId) {
     screenName,
     inReplyToStatusId: '',
     inReplyToScreenName: '',
-    views: readCount(analytics),
+    views,
     likes: readCount(likeEl),
     retweets: readCount(retweetEl),
     replies: readCount(replyEl),
@@ -1438,7 +1458,7 @@ function renderBadges() {
       let caretBtn = own('[data-testid="caret"]');
       let userName = own('[data-testid="User-Name"]');
       if (!userName) {
-        userName = own('.x-middot-group');
+        userName = own('.x-middot-group') || own('[data-anchor-to-hovered-child]');
         if (!caretBtn) {
           caretBtn = Array.from(article.querySelectorAll('button[data-slot="xds-menu-trigger"]'))
             .find((node) => node.closest('article[data-testid="tweet"], article') === article
@@ -3807,10 +3827,13 @@ document.addEventListener('pointerdown', captureShareContextFromEvent, true);
 document.addEventListener('click', captureShareContextFromEvent, true);
 
 function getAuthorInfo(article) {
-  // User-Name block (legacy X) or .x-middot-group (new X) has display name + @handle
+  // User-Name block (legacy X), .x-middot-group (new X timeline), or
+  // [data-anchor-to-hovered-child] (new X detail main tweet) has display name + @handle
+  const own = (selector) => Array.from(article.querySelectorAll(selector))
+    .find((node) => node.closest('article[data-testid="tweet"], article') === article);
   const nameBlock = article.querySelector('[data-testid="User-Name"]')
-    || Array.from(article.querySelectorAll('.x-middot-group'))
-      .find((node) => node.closest('article[data-testid="tweet"], article') === article);
+    || own('.x-middot-group')
+    || own('[data-anchor-to-hovered-child]');
   let displayName = '';
   let handle = '';
   if (nameBlock) {
@@ -4166,11 +4189,13 @@ function findArticleForCurrentStatus() {
 function findReplyComposerRoot(editable) {
   if (!editable) return null;
   const dialog = editable.closest('[role="dialog"]');
-  if (dialog?.querySelector?.('[data-testid="tweetButton"], [data-testid="tweetButtonInline"]')) return dialog;
+  if (dialog?.querySelector?.(GROK_SUBMIT_SELECTOR)) return dialog;
+  const xdsComposer = editable.closest('[data-composer]');
+  if (xdsComposer) return xdsComposer;
 
   let node = editable;
   for (let depth = 0; node && depth < 32; depth++, node = node.parentElement) {
-    if (node.querySelector?.('[data-testid="tweetButton"], [data-testid="tweetButtonInline"]')) return node;
+    if (node.querySelector?.(GROK_SUBMIT_SELECTOR)) return node;
     if (node.matches?.('article[data-testid="tweet"], article')) break;
   }
   return editable.closest('form') || editable.parentElement || null;
@@ -4223,7 +4248,7 @@ function findReplyEditable(root = document) {
   return root.querySelector?.('[data-testid="tweetTextarea_0"][contenteditable="true"], div[role="textbox"][contenteditable="true"], textarea[placeholder], textarea[aria-label]');
 }
 
-const GROK_SUBMIT_SELECTOR = '[data-testid="tweetButton"], [data-testid="tweetButtonInline"]';
+const GROK_SUBMIT_SELECTOR = '[data-testid="tweetButton"], [data-testid="tweetButtonInline"], [data-composer] button[data-slot="xds-button"].bg-btn-primary, form button[data-slot="xds-button"].bg-btn-primary';
 const GROK_DRAFT_CONTAINER_SELECTOR = [
   '[contenteditable="true"]',
   '[data-testid="tweetTextarea_0"]',
@@ -4241,8 +4266,9 @@ function isInvalidGrokButtonHost(host, editable) {
 
 function findGrokButtonHost(editable, composerRoot) {
   const scope = composerRoot?.closest?.('[role="dialog"]')
-    || editable.closest('article[data-testid="tweet"], article')
+    || editable.closest('[data-composer]')
     || editable.closest('form')
+    || editable.closest('article[data-testid="tweet"], article')
     || composerRoot
     || editable.parentElement;
   if (!scope) return null;
