@@ -1458,4 +1458,39 @@ describe('#123 XVM content filter v1', () => {
     api._debug.clearTextSelection();
     expect(cleared).toBe(1);
   });
+
+  it('requires same-line proximity and explicit funnel wording for hard-telegram-group-funnel', () => {
+    const api = loadDebug();
+    const mk = (id, content) => ({
+      id,
+      content,
+      urls: [],
+      author: { handle: 'normal_user', name: '普通用户', bio: '', location: '' },
+    });
+
+    const negatives = [
+      mk('neg-travel-paragraphs', '上次出门旅游把东西落在火车行李架上，飞机落地才发现。\n\n后来车站帮忙找到，叫了上门快递寄回家。'),
+      mk('neg-travel-short', '刚下飞机就约了个上门快递把行李寄回公司。'),
+      mk('neg-distant-telegram', '平时主要用 Telegram 看开源项目更新。\n\n另外周末线下读书会可以私信领取电子版笔记。'),
+    ];
+    const positives = [
+      mk('pos-tg-door-service', '电报群同城上门服务，私信联系'),
+      mk('pos-tg-mini-plane', '小飞机加群看福利视频'),
+      mk('pos-tg-reverse-order', '福利视频和资源都在 t.me/example 群里，私信加入'),
+      mk('pos-tg-plane-group', '飞机群里福利资源私信加入'),
+    ];
+
+    for (const level of ['light', 'standard']) {
+      api.updateSettings({ enabled: true, level, whitelistFollowing: false });
+      for (const sample of negatives) {
+        const res = api._debug.classify(sample);
+        expect(res.hide, `${level} should not hide ${sample.id}`).toBe(false);
+      }
+      for (const sample of positives) {
+        const res = api._debug.classify(sample);
+        expect(res.hide, `${level} should hide ${sample.id}`).toBe(true);
+        expect(res.matches.some((m) => m.id === 'hard-telegram-group-funnel' && m.severity === 'block')).toBe(true);
+      }
+    }
+  });
 });

@@ -338,11 +338,17 @@
   // Defense-in-depth duplicate of the high-confidence Telegram funnel rule.
   // Keep this stricter than "Telegram URL exists"; otherwise legitimate
   // creators who mirror posts to Telegram get hidden as url:block.
+  // Require same-line proximity (<= 32 chars in either direction), exclude
+  // everyday travel collocations around 飞机, and require explicit funnel
+  // phrases rather than bare 上门 (e.g. 上门快递 / 上门维修).
+  const TELEGRAM_TOKEN_SRC = '(?:t\\.me|telegram|电报|纸飞机|小飞机|(?<![坐乘搭赶上下])飞机(?![落起晚票场舱餐]))';
+  const TELEGRAM_FUNNEL_SRC = '(?:福利(?:资源|视频|社群|社区|导航|群|频道)|成人(?:资源|视频)|私信(?:加入|加群|进群|领取|获取)|加(?:群|频道)|进群|群里.{0,8}(?:福利|资源|视频|约|广告)|频道.{0,8}(?:福利|资源|视频|广告)|同城.{0,8}(?:线下|上门|可约)|线下.{0,8}(?:约|上门|见面)|上门服务|同城上门|免费上门|线下上门|可上门|约[pP]|约炮|曰泡|宝宝.{0,6}(?:点这里|主页|私信))';
+  const TELEGRAM_FUNNEL_FWD_RE = new RegExp(`${TELEGRAM_TOKEN_SRC}[^\\n]{0,32}${TELEGRAM_FUNNEL_SRC}`, 'iu');
+  const TELEGRAM_FUNNEL_REV_RE = new RegExp(`${TELEGRAM_FUNNEL_SRC}[^\\n]{0,32}${TELEGRAM_TOKEN_SRC}`, 'iu');
+
   function telegramFunnel(raw) {
-    const text = String(raw.content || '').toLowerCase();
-    const hasTelegram = /(t\.me|telegram|电报|飞机)/i.test(text);
-    const hasFunnel = /(福利(资源|视频|社群|社区|导航|群|频道)|成人(资源|视频)|成人视频|私信(加入|加群|进群|领取|获取)|加(群|频道)|进群|群里.{0,8}(福利|资源|视频|约|广告)|频道.{0,8}(福利|资源|视频|广告)|同城.{0,8}(线下|上门|可约)|线下.{0,8}(约|上门|见面)|上门|约p|约炮|曰泡|宝宝.{0,6}(点这里|主页|私信))/i.test(text);
-    return hasTelegram && hasFunnel;
+    const text = String(raw.content || '');
+    return TELEGRAM_FUNNEL_FWD_RE.test(text) || TELEGRAM_FUNNEL_REV_RE.test(text);
   }
 
   function activeRules() {
