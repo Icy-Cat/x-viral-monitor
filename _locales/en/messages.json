@@ -345,6 +345,18 @@
   "flashBookmarkCountOff": {
     "message": "Bookmark count disabled"
   },
+  "featureViewCountTitle": {
+    "message": "📊 Show view count"
+  },
+  "featureViewCountDesc": {
+    "message": "Restore the view count in the tweet action bar on the X timeline."
+  },
+  "flashViewCountOn": {
+    "message": "View count enabled"
+  },
+  "flashViewCountOff": {
+    "message": "View count disabled"
+  },
   "contentStarChartTitleLabel": {
     "message": "VELOCITY MONITOR"
   },

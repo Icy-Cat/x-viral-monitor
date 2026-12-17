@@ -169,6 +169,7 @@ it('mounts a badge in an embedded tweet header that has no caret button', () => 
       const hideTooltip = () => {};
       const renderBookmarkTimelineBadges = () => {};
       const renderBookmarkCounts = () => {};
+      const renderViewCounts = () => {};
       const renderLeaderboard = () => {};
       ${renderBadgesSource}
       return renderBadges;
@@ -374,6 +375,7 @@ it('replaces a stale velocity badge when a reused article now resolves to anothe
       const hideTooltip = () => {};
       const renderBookmarkTimelineBadges = () => {};
       const renderBookmarkCounts = () => {};
+      const renderViewCounts = () => {};
       const renderLeaderboard = () => {};
       ${renderBadgesSource}
       return renderBadges;
@@ -535,6 +537,7 @@ it('mounts a velocity badge into the new X article headerRow using .x-middot-gro
       const hideTooltip = () => {};
       const renderBookmarkTimelineBadges = () => {};
       const renderBookmarkCounts = () => {};
+      const renderViewCounts = () => {};
       const renderLeaderboard = () => {};
       ${renderBadgesSource}
       return renderBadges;
@@ -736,6 +739,7 @@ it('does not remove a nested article badge when the outer article is reused for 
       const hideTooltip = () => {};
       const renderBookmarkTimelineBadges = () => {};
       const renderBookmarkCounts = () => {};
+      const renderViewCounts = () => {};
       const renderLeaderboard = () => {};
       ${renderBadgesSource}
       return renderBadges;
@@ -922,6 +926,7 @@ it('mounts a velocity badge on a legacy quoted tweet card (div[role="link"]) usi
       const hideTooltip = () => {};
       const renderBookmarkTimelineBadges = () => {};
       const renderBookmarkCounts = () => {};
+      const renderViewCounts = () => {};
       const renderLeaderboard = () => {};
       ${renderBadgesSource}
       return renderBadges;
@@ -1022,6 +1027,7 @@ it('reads views from role=group or analytics text and mounts badge via [data-anc
       const hideTooltip = () => {};
       const renderBookmarkTimelineBadges = () => {};
       const renderBookmarkCounts = () => {};
+      const renderViewCounts = () => {};
       const renderLeaderboard = () => {};
       ${renderBadgesSource}
       return renderBadges;
@@ -1195,4 +1201,147 @@ it('extracts GraphQL payloads from x-web streaming SSR Result.Ok script chunks a
   expect(direct?.views).toBe(5600);
   expect(direct?.likes).toBe(12);
   expect(Date.parse(direct?.createdAt || '')).toBeGreaterThan(1700000000000);
+});
+
+it('restores view count after like slot on new X timeline and skips when native analytics link exists', () => {
+  const vcStart = source.indexOf('function renderViewCounts(');
+  const vcEnd = source.indexOf('\n// Optimistic bump', vcStart);
+  const renderViewCountsSource = source.slice(vcStart, vcEnd);
+
+  class El {
+    constructor(tag) {
+      this.tagName = tag.toUpperCase();
+      this.className = '';
+      this.attrs = {};
+      this.dataset = {};
+      this.children = [];
+      this.parentElement = null;
+      this.textContent = '';
+    }
+    get nextSibling() {
+      if (!this.parentElement) return null;
+      const idx = this.parentElement.children.indexOf(this);
+      return idx >= 0 ? this.parentElement.children[idx + 1] || null : null;
+    }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    getAttribute(k) { return k === 'class' ? this.className : (this.attrs[k] ?? null); }
+    removeAttribute(k) { delete this.attrs[k]; }
+    appendChild(child) {
+      child.parentElement = this;
+      this.children.push(child);
+      return child;
+    }
+    insertBefore(child, ref) {
+      child.parentElement = this;
+      if (!ref) { this.children.push(child); return child; }
+      const idx = this.children.indexOf(ref);
+      if (idx < 0) this.children.push(child);
+      else this.children.splice(idx, 0, child);
+      return child;
+    }
+    remove() {
+      if (!this.parentElement) return;
+      this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
+      this.parentElement = null;
+    }
+    addEventListener() {}
+    matches(sel) {
+      if (sel === 'article[data-testid="tweet"], article') return this.tagName === 'ARTICLE';
+      if (sel === '[role="group"]') return this.attrs.role === 'group';
+      if (sel === '[data-engagement-action="like"]') return this.attrs['data-engagement-action'] === 'like';
+      if (sel === '.xvm-view-count') return this.className.split(/\s+/).includes('xvm-view-count');
+      if (sel === '.xvm-view-count-link') return this.className.split(/\s+/).includes('xvm-view-count-link');
+      if (sel === '.xvm-view-count-text') return this.className.split(/\s+/).includes('xvm-view-count-text');
+      if (sel === 'a[href*="/analytics"]:not(.xvm-view-count-link)') {
+        return this.tagName === 'A'
+          && String(this.attrs.href || '').includes('/analytics')
+          && !this.className.split(/\s+/).includes('xvm-view-count-link');
+      }
+      return false;
+    }
+    closest(sel) {
+      let cur = this;
+      while (cur) {
+        if (cur.matches(sel)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    }
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = (n) => {
+        for (const c of n.children) {
+          if (c.matches(sel)) out.push(c);
+          walk(c);
+        }
+      };
+      walk(this);
+      return out;
+    }
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  }
+
+  const article = new El('article');
+  const group = article.appendChild(new El('div'));
+  group.setAttribute('role', 'group');
+  const likeSlot = group.appendChild(new El('div'));
+  likeSlot.setAttribute('data-engagement-action', 'like');
+  const rightGroup = group.appendChild(new El('div'));
+  rightGroup.className = 'flex shrink-0 items-center';
+
+  let currentId = '2133025485601026403';
+  const tweetDataStore = new Map([
+    ['2133025485601026403', { id: '2133025485601026403', screenName: 'alice', views: 4200 }],
+    ['2133025485601026999', { id: '2133025485601026999', screenName: 'bob', views: 15000 }],
+  ]);
+
+  const doc = {
+    querySelectorAll: () => [article],
+    createElement: (tag) => new El(tag),
+    createElementNS: (_ns, tag) => new El(tag),
+  };
+
+  let enabled = true;
+  const runRender = Function(
+    'document',
+    'tweetDataStore',
+    'getTweetIdFromArticle',
+    'formatViews',
+    'i18n',
+    'isEnabled',
+    `
+      let showViewCount = true;
+      ${renderViewCountsSource}
+      return () => { showViewCount = isEnabled(); renderViewCounts(); };
+    `,
+  )(doc, tweetDataStore, () => currentId, (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n)), () => 'Views', () => enabled);
+
+  runRender();
+  expect(group.children).toHaveLength(3);
+  const injected = group.children[1];
+  expect(injected.matches('.xvm-view-count')).toBe(true);
+  expect(injected.querySelector('.xvm-view-count-text').textContent).toBe('4.2K');
+  expect(injected.querySelector('.xvm-view-count-link').tagName).toBe('SPAN');
+  expect(injected.querySelector('.xvm-view-count-link').getAttribute('href')).toBeNull();
+  expect(injected.querySelector('.xvm-view-count-link').getAttribute('title')).toBeNull();
+  expect(injected.querySelector('.xvm-view-count-link').getAttribute('data-xvm-tip')).toBe('Views: 4,200');
+
+  // Updates in place when article is recycled for another tweet.
+  currentId = '2133025485601026999';
+  runRender();
+  expect(group.children).toHaveLength(3);
+  expect(injected.querySelector('.xvm-view-count-text').textContent).toBe('15.0K');
+  expect(injected.querySelector('.xvm-view-count-link').getAttribute('href')).toBeNull();
+
+  // Removes injected counter when a native /analytics link is present (e.g. detail page).
+  const nativeLink = group.appendChild(new El('a'));
+  nativeLink.setAttribute('href', '/bob/status/2133025485601026999/analytics');
+  runRender();
+  expect(group.querySelector('.xvm-view-count')).toBeNull();
+
+  // Does not inject when disabled.
+  nativeLink.remove();
+  enabled = false;
+  runRender();
+  expect(group.querySelector('.xvm-view-count')).toBeNull();
 });

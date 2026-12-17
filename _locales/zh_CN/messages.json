@@ -343,6 +343,18 @@
   "flashBookmarkCountOff": {
     "message": "已关闭书签数显示"
   },
+  "featureViewCountTitle": {
+    "message": "📊 显示推文浏览数"
+  },
+  "featureViewCountDesc": {
+    "message": "在 X 时间线的推文底部操作栏中还原显示浏览数。"
+  },
+  "flashViewCountOn": {
+    "message": "已开启浏览数显示"
+  },
+  "flashViewCountOff": {
+    "message": "已关闭浏览数显示"
+  },
   "contentStarChartTitleLabel": {
     "message": "速度监测"
   },

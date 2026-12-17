@@ -769,11 +769,11 @@ describe('#45 i18n lock-step (content.js i18n() ↔ bridge CONTENT_MESSAGE_KEYS 
     expect(missingJa, `popup.html references data-i18n keys missing from _locales/ja: ${missingJa.join(', ')}`).toEqual([]);
   });
 
-  it('keeps package and extension versions in sync for v1.18.23', () => {
-    expect(manifest.version).toBe('1.18.23');
-    expect(pkg.version).toBe('1.18.23');
-    expect(packageLock.version).toBe('1.18.23');
-    expect(packageLock.packages?.['']?.version).toBe('1.18.23');
+  it('keeps package and extension versions in sync for v1.18.24', () => {
+    expect(manifest.version).toBe('1.18.24');
+    expect(pkg.version).toBe('1.18.24');
+    expect(packageLock.version).toBe('1.18.24');
+    expect(packageLock.packages?.['']?.version).toBe('1.18.24');
   });
 
   it('renders the popup footer version from the extension manifest', () => {

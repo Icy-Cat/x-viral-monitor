@@ -343,6 +343,18 @@
   "flashBookmarkCountOff": {
     "message": "ブックマーク数の表示を無効化"
   },
+  "featureViewCountTitle": {
+    "message": "📊 表示回数を表示"
+  },
+  "featureViewCountDesc": {
+    "message": "X タイムラインのツイート操作バーに表示回数を復元します。"
+  },
+  "flashViewCountOn": {
+    "message": "表示回数の表示を有効化"
+  },
+  "flashViewCountOff": {
+    "message": "表示回数の表示を無効化"
+  },
   "contentStarChartTitleLabel": {
     "message": "ベロシティモニター"
   },

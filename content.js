@@ -73,6 +73,7 @@ let badgeStyle = 'pill-solid';
 let copyAsMarkdownEnabled = true;
 let starChartEnabled = true;
 let showBookmarkCount = true;
+let showViewCount = true;
 let leaderboardEdgeHideEnabled = true;
 let bookmarkTimelineInjectEnabled = false;
 let bookmarkTimelineInjectFolderIds = [];
@@ -238,6 +239,11 @@ window.addEventListener('message', (event) => {
   showBookmarkCount = event.data.showBookmarkCount !== false;
   if (prevShowBookmark && !showBookmarkCount) {
     document.querySelectorAll('.xvm-bookmark-count').forEach((el) => el.remove());
+  }
+  const prevShowView = showViewCount;
+  showViewCount = event.data.showViewCount !== false;
+  if (prevShowView && !showViewCount) {
+    document.querySelectorAll('.xvm-view-count').forEach((el) => el.remove());
   }
   document.querySelectorAll('article[data-xvm-scored]').forEach((article) => {
     article.removeAttribute('data-xvm-scored');
@@ -1778,6 +1784,7 @@ function renderBadges() {
 
   renderBookmarkTimelineBadges();
   renderBookmarkCounts();
+  renderViewCounts();
   if (leaderboardEnabled) renderLeaderboard();
 }
 
@@ -1894,6 +1901,187 @@ function renderBookmarkCounts() {
     } else {
       const inner = bookmarkBtn.querySelector(':scope > div');
       (inner || bookmarkBtn).appendChild(cloned);
+    }
+  }
+}
+
+// Restore the view count column in the X timeline action bar (between like and
+// the right-hand Grok/bookmark/share group) whenever X omits its native
+// /analytics link (both legacy responsive-web and new x-web Home timelines).
+function renderViewCounts() {
+  if (!showViewCount) return;
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const LEGACY_ANALYTICS_PATH_D = 'M8.75 21V3h2v18h-2zM18 21V8.5h2V21h-2zM4 21l.004-10h2L6 21H4zm9.248 0v-7h2v7h-2z';
+  const XWEB_ANALYTICS_PATH_D = 'M6 21H4V11h2zm4.66 0h-2V3h2zm4.67 0h-2v-7h2zM20 21h-2V8h2z';
+  const articles = document.querySelectorAll('article[data-testid="tweet"], article');
+  for (const article of articles) {
+    const tweetId = getTweetIdFromArticle(article);
+    if (!tweetId) continue;
+
+    const own = (selector) => Array.from(article.querySelectorAll(selector))
+      .find((node) => node.closest('article[data-testid="tweet"], article') === article);
+
+    const newLikeSlot = own('[data-engagement-action="like"]');
+    const legacyLikeBtn = newLikeSlot ? null : own('button[data-testid="like"], button[data-testid="unlike"]');
+    const likeSlot = newLikeSlot || legacyLikeBtn?.parentElement;
+    if (!likeSlot) continue;
+    const isNewX = Boolean(newLikeSlot);
+    const group = likeSlot.closest('[role="group"]') || likeSlot.parentElement;
+    if (!group) continue;
+
+    const existing = group.querySelector('.xvm-view-count');
+    // Skip when X already renders its own native analytics link (e.g. detail page).
+    const nativeAnalytics = group.querySelector('a[href*="/analytics"]:not(.xvm-view-count-link)');
+    if (nativeAnalytics) {
+      if (existing) existing.remove();
+      continue;
+    }
+
+    const data = tweetDataStore.get(tweetId);
+    const views = Math.max(0, data?.views | 0);
+    if (!views) {
+      if (existing) existing.remove();
+      continue;
+    }
+
+    const formatted = formatViews(views);
+    const label = `${i18n('contentViews')}: ${views.toLocaleString()}`;
+
+    if (existing) {
+      if (existing.dataset.value !== String(views) || existing.dataset.tweetId !== tweetId) {
+        existing.dataset.value = String(views);
+        existing.dataset.tweetId = tweetId;
+        const link = existing.querySelector('.xvm-view-count-link');
+        if (link) {
+          link.setAttribute('aria-label', label);
+          link.setAttribute('data-xvm-tip', label);
+        }
+        const leaf = existing.querySelector('.xvm-view-count-text');
+        if (leaf) leaf.textContent = formatted;
+      }
+      continue;
+    }
+
+    let slot;
+    if (isNewX) {
+      slot = document.createElement('div');
+      slot.className = 'min-w-0 flex-1 xvm-view-count';
+
+      const link = document.createElement('span');
+      link.className = 'group x-engagement-button transition-colors hover:text-brand text-secondary xvm-view-count-link';
+      link.setAttribute('aria-label', label);
+      link.setAttribute('data-xvm-tip', label);
+      link.addEventListener?.('click', (e) => {
+        e.stopPropagation?.();
+        e.preventDefault?.();
+      });
+
+      const pill = document.createElement('span');
+      pill.className = 'x-engagement-pill h-9 px-2.5 [&>:first-child]:size-[18.75px] before:bg-brand/10 xvm-view-count-pill';
+
+      const svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('fill', 'currentColor');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.setAttribute('width', '1em');
+      svg.setAttribute('height', '1em');
+      const path = document.createElementNS(SVG_NS, 'path');
+      path.setAttribute('d', XWEB_ANALYTICS_PATH_D);
+      svg.appendChild(path);
+
+      const textWrap = document.createElement('span');
+      textWrap.className = 'inline-flex overflow-hidden';
+      const textInner = document.createElement('span');
+      textInner.className = 'inline-flex tabular-nums text-subtext2 ps-1';
+      const textLeaf = document.createElement('span');
+      textLeaf.className = 'x-animated-count-visual xvm-view-count-text';
+      textLeaf.setAttribute('dir', 'ltr');
+      textLeaf.textContent = formatted;
+
+      textInner.appendChild(textLeaf);
+      textWrap.appendChild(textInner);
+      pill.appendChild(svg);
+      pill.appendChild(textWrap);
+      link.appendChild(pill);
+      slot.appendChild(link);
+    } else {
+      // Legacy responsive-web: clone the sibling reply/retweet/like structure so
+      // we inherit the exact flex-1 slot width, theme color, and typography.
+      const replyBtn = group.querySelector('button[data-testid="reply"]');
+      const retweetBtn = group.querySelector('button[data-testid="retweet"], button[data-testid="unretweet"]');
+      const templateBtn = replyBtn || retweetBtn || legacyLikeBtn;
+      slot = document.createElement('div');
+      slot.className = `${likeSlot.className || 'css-g5y9jx r-18u37iz r-1h0z5md r-13awgt0'} xvm-view-count`;
+
+      const link = document.createElement('span');
+      link.className = `${templateBtn?.className || ''} xvm-view-count-link xvm-view-count-legacy-btn`.trim();
+      link.setAttribute('aria-label', label);
+      link.setAttribute('data-xvm-tip', label);
+      link.addEventListener?.('click', (e) => {
+        e.stopPropagation?.();
+        e.preventDefault?.();
+      });
+
+      const innerTemplate = templateBtn?.firstElementChild;
+      if (innerTemplate?.cloneNode) {
+        const inner = innerTemplate.cloneNode(true);
+        inner.querySelectorAll?.('[data-testid]').forEach((n) => n.removeAttribute('data-testid'));
+        // Ensure neutral secondary color even if fallback cloned an active like/retweet button.
+        const neutralColor = replyBtn?.querySelector?.('[dir="ltr"]')?.style?.color
+          || retweetBtn?.querySelector?.('[dir="ltr"]')?.style?.color
+          || '';
+        if (neutralColor && inner.style) inner.style.color = neutralColor;
+
+        const svg = inner.querySelector?.('svg');
+        if (svg) {
+          const path = svg.querySelector?.('path');
+          if (path) path.setAttribute('d', LEGACY_ANALYTICS_PATH_D);
+        }
+
+        // Reuse an existing counter container from any sibling button if templateBtn had 0 count.
+        let countBox = inner.querySelector?.('.r-1udh08x');
+        if (!countBox) {
+          for (const sib of [replyBtn, retweetBtn, legacyLikeBtn]) {
+            const c = sib?.querySelector?.('.r-1udh08x');
+            if (c?.cloneNode) {
+              countBox = c.cloneNode(true);
+              countBox.querySelectorAll?.('[data-testid]').forEach((n) => n.removeAttribute('data-testid'));
+              inner.appendChild(countBox);
+              break;
+            }
+          }
+        }
+        if (countBox) {
+          const spans = Array.from(countBox.querySelectorAll?.('span') || []).filter((s) => s.children.length === 0);
+          const leaf = spans[spans.length - 1] || countBox;
+          leaf.textContent = formatted;
+          leaf.classList?.add('xvm-view-count-text');
+        } else {
+          const fallbackSpan = document.createElement('span');
+          fallbackSpan.className = 'xvm-view-count-text xvm-view-count-text-legacy';
+          fallbackSpan.textContent = formatted;
+          inner.appendChild(fallbackSpan);
+        }
+        link.appendChild(inner);
+      } else {
+        const fallbackSpan = document.createElement('span');
+        fallbackSpan.className = 'xvm-view-count-text xvm-view-count-text-legacy';
+        fallbackSpan.textContent = formatted;
+        link.appendChild(fallbackSpan);
+      }
+      slot.appendChild(link);
+    }
+
+    slot.dataset.xvmViewCount = '1';
+    slot.dataset.tweetId = tweetId;
+    slot.dataset.value = String(views);
+
+    const parent = likeSlot.parentElement;
+    if (parent?.insertBefore) {
+      parent.insertBefore(slot, likeSlot.nextSibling || null);
+    } else if (parent?.appendChild) {
+      parent.appendChild(slot);
     }
   }
 }

@@ -24,6 +24,60 @@
   padding-inline: 10px !important;
 }
 
+.xvm-view-count-link {
+  position: relative;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  cursor: default !important;
+}
+
+.xvm-view-count-link:hover {
+  text-decoration: none;
+}
+
+.xvm-view-count-link::after {
+  content: attr(data-xvm-tip);
+  position: absolute;
+  top: calc(100% + 9px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 8px;
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.8);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.08s ease 0s, visibility 0.08s ease 0s;
+}
+
+.xvm-view-count-link[data-xvm-tip]:hover::after {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.12s ease 0.45s, visibility 0.12s ease 0.45s;
+}
+
+.xvm-view-count-legacy-btn:hover > div[dir="ltr"] {
+  color: rgb(29, 155, 240) !important;
+}
+
+.xvm-view-count-legacy-btn:hover .r-sdzlij {
+  background-color: rgba(29, 155, 240, 0.1) !important;
+}
+
+.xvm-view-count-text-legacy {
+  font-size: 13px;
+  line-height: 16px;
+  padding-left: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Hide badges that haven't been populated with both prefix + velocity yet.
    :empty does NOT work here because the visible text lives in ::before/::after
    pseudo-elements, which :empty ignores — so :empty would hide every badge. */

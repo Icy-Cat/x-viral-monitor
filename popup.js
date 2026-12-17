@@ -154,6 +154,7 @@ const DEFAULT_FEATURES = {
   featureStarChart: true,
   featureBookmarkFolders: false,
   showBookmarkCount: true,
+  showViewCount: true,
   leaderboardEdgeHideEnabled: true,
   badgeStyle: 'pill-solid',
   leaderboardCount: 10,
@@ -364,6 +365,7 @@ const copyMdToggle = document.getElementById('feat-copy-md');
 const starChartToggle = document.getElementById('feat-starchart');
 const bookmarkFolderToggle = document.getElementById('feat-bookmark-folders');
 const bookmarkCountToggle = document.getElementById('feat-bookmark-count');
+const viewCountToggle = document.getElementById('feat-view-count');
 const leaderboardCountInput = document.getElementById('lb-count');
 const badgeStyleSelect = document.getElementById('badge-style');
 const languageSelect = document.getElementById('language-select');
@@ -638,6 +640,7 @@ chrome.storage.sync.get(STORAGE_DEFAULTS, (items) => {
   starChartToggle.checked = items.featureStarChart !== false;
   if (bookmarkFolderToggle) bookmarkFolderToggle.checked = !!items.featureBookmarkFolders;
   bookmarkCountToggle.checked = items.showBookmarkCount !== false;
+  if (viewCountToggle) viewCountToggle.checked = items.showViewCount !== false;
   leaderboardCountInput.value = normalizeCount(items.leaderboardCount);
   setCustomSelectValue(badgeStyleSelect, items.badgeStyle === 'inline-classic' ? 'inline-classic' : 'pill-solid');
   const storedLanguage = normalizeLanguage(items.language || initialLanguagePref);
@@ -882,6 +885,14 @@ bookmarkCountToggle.addEventListener('change', () => {
     flash(tr(bookmarkCountToggle.checked ? 'flashBookmarkCountOn' : 'flashBookmarkCountOff'));
   });
 });
+
+if (viewCountToggle) {
+  viewCountToggle.addEventListener('change', () => {
+    chrome.storage.sync.set({ showViewCount: viewCountToggle.checked }, () => {
+      flash(tr(viewCountToggle.checked ? 'flashViewCountOn' : 'flashViewCountOff'));
+    });
+  });
+}
 
 grokTempChatToggle?.addEventListener('change', () => {
   chrome.storage.sync.set({ grokTemporaryChat: grokTempChatToggle.checked }, () => {

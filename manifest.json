@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extName__",
-  "version": "1.18.23",
+  "version": "1.18.24",
   "description": "__MSG_extDescription__",
   "default_locale": "en",
   "permissions": ["storage"],
