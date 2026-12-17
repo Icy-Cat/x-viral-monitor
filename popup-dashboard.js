@@ -259,41 +259,31 @@
     if (el) el.textContent = currentExtensionVersion();
   }
 
-  function showReleaseNotesOnCurrentTab() {
-    const version = currentExtensionVersion();
-    try {
-      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-        const tabId = tabs?.[0]?.id;
-        if (!tabId) {
-          showToast(t('aboutShowUpdateNotesNoTab'));
-          return;
-        }
-        chrome.tabs.sendMessage(tabId, {
-          type: 'XVM_RELEASE_NOTES_SHOW_MANUAL',
-          version,
-        }, () => {
-          const err = chrome.runtime.lastError;
-          showToast(err ? t('aboutShowUpdateNotesNoTab') : t('aboutShowUpdateNotesSent'));
-        });
-      });
-    } catch (_) {
-      showToast(t('aboutShowUpdateNotesNoTab'));
+  function wireAiSubTabs() {
+    const panel = document.getElementById('tabpanel-ai');
+    if (!panel) return;
+    const btns = Array.from(panel.querySelectorAll('[data-ai-subtab-btn]'));
+    const setSub = (name) => {
+      const next = name === 'provider' ? 'provider' : 'templates';
+      panel.dataset.aiSubtab = next;
+      for (const b of btns) {
+        b.setAttribute('aria-selected', String(b.dataset.aiSubtabBtn === next));
+      }
+    };
+    for (const b of btns) {
+      b.addEventListener('click', () => setSub(b.dataset.aiSubtabBtn));
     }
-  }
-
-  function wireReleaseNotesButton() {
-    document.getElementById('show-update-notes')?.addEventListener('click', showReleaseNotesOnCurrentTab);
   }
 
   document.addEventListener('DOMContentLoaded', () => {
     loadInitialTab(); // default — Filter is the primary Pro feature surface
     renderPopupVersion();
     wireTabButtons();
+    wireAiSubTabs();
     wireProNav();
     wireActivateCancel();
     syncTierChip();
     wireTheme();
-    wireReleaseNotesButton();
   });
 
   window.__xvmTabs = { setTab, showToast, TABS, applyTheme, ACTIVE_TAB_KEY };

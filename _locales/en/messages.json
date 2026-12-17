@@ -23,10 +23,10 @@
     "message": "Hover badges to see views, likes, RT, replies, bookmarks and viral score."
   },
   "thresholdTrending": {
-    "message": "🚀 Trending threshold"
+    "message": "Trending threshold"
   },
   "thresholdViral": {
-    "message": "🔥 Viral threshold"
+    "message": "Viral threshold"
   },
   "btnSave": {
     "message": "Save"
@@ -53,13 +53,13 @@
     "message": "Reset ✓"
   },
   "featureCopyMdTitle": {
-    "message": "📋 Copy tweet as Markdown"
+    "message": "Copy tweet as Markdown"
   },
   "featureCopyMdDesc": {
     "message": "Adds a \"Copy as Markdown\" entry at the bottom of X's native share menu. Copies the tweet text, author, link and date in Markdown format."
   },
   "featureLeaderboardTitle": {
-    "message": "📊 Velocity leaderboard"
+    "message": "Velocity leaderboard"
   },
   "featureLeaderboardDesc": {
     "message": "Draggable floating panel showing the fastest-growing tweets visible on the current page. Click a row to scroll to the tweet."
@@ -298,7 +298,7 @@
     "message": "Star chart disabled"
   },
   "featureBookmarkFoldersTitle": {
-    "message": "🔖 Bookmark folder menu"
+    "message": "Bookmark folder menu"
   },
   "featureBookmarkFoldersDesc": {
     "message": "Hover over a tweet bookmark button to pick a folder, see where it is saved, or create a folder. Requires X Premium."
@@ -334,7 +334,7 @@
     "message": "+ New folder (Enter)"
   },
   "featureBookmarkCountTitle": {
-    "message": "🔖 Show bookmark count"
+    "message": "Show bookmark count"
   },
   "featureBookmarkCountDesc": {
     "message": "Display the bookmark count next to each tweet's bookmark button on the timeline."
@@ -346,7 +346,7 @@
     "message": "Bookmark count disabled"
   },
   "featureViewCountTitle": {
-    "message": "📊 Show view count"
+    "message": "Show view count"
   },
   "featureViewCountDesc": {
     "message": "Restore the view count in the tweet action bar on the X timeline."
@@ -412,13 +412,16 @@
     "message": "Grok prompt reset ✓"
   },
   "badgeStyleLabel": {
-    "message": "🏷️ Badge style"
+    "message": "Badge style"
   },
   "badgeStylePillSolid": {
     "message": "Pill solid"
   },
   "badgeStyleInlineClassic": {
     "message": "Inline classic"
+  },
+  "badgeStylePillIcon": {
+    "message": "Pill icon"
   },
   "flashBadgeStyleSaved": {
     "message": "Badge style saved ✓"
@@ -531,7 +534,9 @@
   "tabFilter":      { "message": "Filter" },
   "tabLeaderboard": { "message": "Leaderboard" },
   "tabAi":          { "message": "AI replies" },
-  "tabAbout":       { "message": "About" },
+  "tabAbout":       { "message": "Other" },
+  "aiSubTemplates": { "message": "Templates" },
+  "aiSubProvider":  { "message": "Provider & API" },
   "rfSubShort":     { "message": "Short tweet" },
   "rfSubLong":      { "message": "X Article (long)" },
   "comingListTitle":{ "message": "Coming in v1.8.0" },

@@ -21,10 +21,10 @@
     "message": "バッジにホバーして表示数・いいね・リポスト・返信・ブックマーク・バズ指数を確認。"
   },
   "thresholdTrending": {
-    "message": "🚀 上昇中のしきい値"
+    "message": "上昇中のしきい値"
   },
   "thresholdViral": {
-    "message": "🔥 バズのしきい値"
+    "message": "バズのしきい値"
   },
   "btnSave": {
     "message": "保存"
@@ -51,13 +51,13 @@
     "message": "リセットしました ✓"
   },
   "featureCopyMdTitle": {
-    "message": "📋 投稿を Markdown としてコピー"
+    "message": "投稿を Markdown としてコピー"
   },
   "featureCopyMdDesc": {
     "message": "X のネイティブ共有メニューの下部に「Markdown としてコピー」を追加し、本文・投稿者・リンク・日時を Markdown 形式でコピーします。"
   },
   "featureLeaderboardTitle": {
-    "message": "📊 流速リーダーボード"
+    "message": "流速リーダーボード"
   },
   "featureLeaderboardDesc": {
     "message": "現在のページで最も伸びている投稿を表示するドラッグ可能なフローティングパネルです。行をクリックすると投稿までスクロールします。"
@@ -296,7 +296,7 @@
     "message": "スターチャートを無効化"
   },
   "featureBookmarkFoldersTitle": {
-    "message": "🔖 ブックマークフォルダーメニュー"
+    "message": "ブックマークフォルダーメニュー"
   },
   "featureBookmarkFoldersDesc": {
     "message": "ツイートのブックマークボタンにホバーして、フォルダー選択、保存先確認、新規作成ができます。X Premium が必要です。"
@@ -332,7 +332,7 @@
     "message": "+ 新規フォルダー（Enter）"
   },
   "featureBookmarkCountTitle": {
-    "message": "🔖 ブックマーク数を表示"
+    "message": "ブックマーク数を表示"
   },
   "featureBookmarkCountDesc": {
     "message": "タイムライン上の各ツイートのブックマークボタン横にブックマーク数を表示します。"
@@ -344,7 +344,7 @@
     "message": "ブックマーク数の表示を無効化"
   },
   "featureViewCountTitle": {
-    "message": "📊 表示回数を表示"
+    "message": "表示回数を表示"
   },
   "featureViewCountDesc": {
     "message": "X タイムラインのツイート操作バーに表示回数を復元します。"
@@ -410,13 +410,16 @@
     "message": "Grok プロンプトをリセットしました ✓"
   },
   "badgeStyleLabel": {
-    "message": "🏷️ バッジスタイル"
+    "message": "バッジスタイル"
   },
   "badgeStylePillSolid": {
     "message": "ソリッドピル"
   },
   "badgeStyleInlineClassic": {
     "message": "クラシックインライン"
+  },
+  "badgeStylePillIcon": {
+    "message": "アイコンピル"
   },
   "flashBadgeStyleSaved": {
     "message": "バッジスタイルを保存しました ✓"
@@ -529,7 +532,9 @@
   "tabFilter":      { "message": "フィルター" },
   "tabLeaderboard": { "message": "ランキング" },
   "tabAi":          { "message": "AI 返信" },
-  "tabAbout":       { "message": "情報" },
+  "tabAbout":       { "message": "その他" },
+  "aiSubTemplates": { "message": "テンプレート" },
+  "aiSubProvider":  { "message": "プロバイダー" },
   "rfSubShort":     { "message": "短い投稿" },
   "rfSubLong":      { "message": "長文 (X Article)" },
   "comingListTitle":{ "message": "v1.8.0 で公開予定" },

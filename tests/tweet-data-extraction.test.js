@@ -1205,7 +1205,7 @@ it('extracts GraphQL payloads from x-web streaming SSR Result.Ok script chunks a
 
 it('restores view count after like slot on new X timeline and skips when native analytics link exists', () => {
   const vcStart = source.indexOf('function renderViewCounts(');
-  const vcEnd = source.indexOf('\n// Optimistic bump', vcStart);
+  const vcEnd = source.indexOf('\n// Shared fixed tooltip', vcStart);
   const renderViewCountsSource = source.slice(vcStart, vcEnd);
 
   class El {

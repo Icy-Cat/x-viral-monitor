@@ -21,10 +21,10 @@
     "message": "悬停徽章查看浏览量、点赞、转发、回复、收藏与爆帖指数。"
   },
   "thresholdTrending": {
-    "message": "🚀 蹿升阈值"
+    "message": "蹿升阈值"
   },
   "thresholdViral": {
-    "message": "🔥 爆款阈值"
+    "message": "爆款阈值"
   },
   "btnSave": {
     "message": "保存"
@@ -51,13 +51,13 @@
     "message": "已重置 ✓"
   },
   "featureCopyMdTitle": {
-    "message": "📋 复制推文为 Markdown"
+    "message": "复制推文为 Markdown"
   },
   "featureCopyMdDesc": {
     "message": "在 X 原生分享菜单底部添加“复制为 Markdown”入口，并将推文正文、作者、链接和时间复制为 Markdown 格式。"
   },
   "featureLeaderboardTitle": {
-    "message": "📊 流速榜"
+    "message": "流速榜"
   },
   "featureLeaderboardDesc": {
     "message": "可拖拽的浮动面板，显示当前页面里增长最快的推文。点击某一行可滚动到对应推文。"
@@ -296,7 +296,7 @@
     "message": "已关闭星图功能"
   },
   "featureBookmarkFoldersTitle": {
-    "message": "🔖 书签文件夹菜单"
+    "message": "书签文件夹菜单"
   },
   "featureBookmarkFoldersDesc": {
     "message": "悬停推文书签按钮即可选择文件夹、查看已保存位置或新建文件夹。需要 X Premium。"
@@ -332,7 +332,7 @@
     "message": "+ 新建文件夹（回车）"
   },
   "featureBookmarkCountTitle": {
-    "message": "🔖 显示书签收藏数"
+    "message": "显示书签收藏数"
   },
   "featureBookmarkCountDesc": {
     "message": "在时间线推文的书签按钮旁显示被收藏的数量。"
@@ -344,7 +344,7 @@
     "message": "已关闭书签数显示"
   },
   "featureViewCountTitle": {
-    "message": "📊 显示推文浏览数"
+    "message": "显示推文浏览数"
   },
   "featureViewCountDesc": {
     "message": "在 X 时间线的推文底部操作栏中还原显示浏览数。"
@@ -410,13 +410,16 @@
     "message": "Grok 提示词已重置 ✓"
   },
   "badgeStyleLabel": {
-    "message": "🏷️ 徽章样式"
+    "message": "徽章样式"
   },
   "badgeStylePillSolid": {
     "message": "胶囊实底"
   },
   "badgeStyleInlineClassic": {
     "message": "经典行内"
+  },
+  "badgeStylePillIcon": {
+    "message": "图标胶囊"
   },
   "flashBadgeStyleSaved": {
     "message": "徽章样式已保存 ✓"
@@ -466,7 +469,7 @@
   "accRateFilterSub": { "message": "Pro" },
   "accLeaderboard":   { "message": "流速榜与徽章" },
   "accPro":           { "message": "License / Pro" },
-  "accOther":         { "message": "其它功能与设置" },
+  "accOther":         { "message": "其他功能与设置" },
   "heroTrialDaysLeft": { "message": "试用还剩 $DAYS$ 天", "placeholders": { "DAYS": { "content": "$1" } } },
   "heroTrialDayOne":   { "message": "试用还剩 1 天" },
   "heroProActive":     { "message": "已激活 · 感谢你的支持!" },
@@ -499,7 +502,7 @@
   "activateTitle":   { "message": "激活已有 License" },
   "advBadgeThresholdsTitle": { "message": "徽章阈值与样式" },
   "advLeaderboardTitle":     { "message": "流速榜详情" },
-  "advOtherFeaturesTitle":   { "message": "其它功能" },
+  "advOtherFeaturesTitle":   { "message": "其他功能" },
   "advGrokShortTitle":       { "message": "AI 回复 — 提示词模板" },
   "aiProviderTitle": { "message": "AI 评论服务" },
   "aiProviderLabel": { "message": "服务来源" },
@@ -529,7 +532,9 @@
   "tabFilter":      { "message": "过滤" },
   "tabLeaderboard": { "message": "流速榜" },
   "tabAi":          { "message": "AI 评论" },
-  "tabAbout":       { "message": "关于" },
+  "tabAbout":       { "message": "其他" },
+  "aiSubTemplates": { "message": "提示词模板" },
+  "aiSubProvider":  { "message": "模型与接口" },
   "rfSubShort":     { "message": "短推" },
   "rfSubLong":      { "message": "长文 (X Article)" },
   "comingListTitle":{ "message": "v1.8.0 即将推出" },

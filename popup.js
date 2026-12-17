@@ -392,10 +392,25 @@ const aiProviderSaveBtn = document.getElementById('ai-provider-save');
 const aiTestConnectionBtn = document.getElementById('ai-test-connection');
 const aiTestStatus = document.getElementById('ai-test-status');
 
-setCustomSelectOptions(badgeStyleSelect, [
-  { value: 'pill-solid', label: tr('badgeStylePillSolid') || 'Pill solid' },
-  { value: 'inline-classic', label: tr('badgeStyleInlineClassic') || 'Inline classic' },
-], 'pill-solid');
+const VALID_BADGE_STYLES = new Set(['pill-solid', 'inline-classic', 'pill-icon']);
+const normalizeBadgeStyle = (v) => (VALID_BADGE_STYLES.has(v) ? v : 'pill-solid');
+const badgeStyleBtns = Array.from(document.querySelectorAll('.badge-style-opt[data-badge-style]'));
+function setBadgeStyleUi(value) {
+  const style = normalizeBadgeStyle(value);
+  if (badgeStyleSelect) badgeStyleSelect.value = style;
+  for (const btn of badgeStyleBtns) {
+    const active = btn.dataset.badgeStyle === style;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-checked', String(active));
+  }
+}
+for (const btn of badgeStyleBtns) {
+  btn.addEventListener('click', () => {
+    const style = normalizeBadgeStyle(btn.dataset.badgeStyle);
+    setBadgeStyleUi(style);
+    chrome.storage.sync.set({ badgeStyle: style }, () => flash(tr('flashBadgeStyleSaved')));
+  });
+}
 
 setCustomSelectOptions(languageSelect, [
   { value: 'auto', label: tr('languageAuto') || LANGUAGE_LABELS.auto },
@@ -642,7 +657,7 @@ chrome.storage.sync.get(STORAGE_DEFAULTS, (items) => {
   bookmarkCountToggle.checked = items.showBookmarkCount !== false;
   if (viewCountToggle) viewCountToggle.checked = items.showViewCount !== false;
   leaderboardCountInput.value = normalizeCount(items.leaderboardCount);
-  setCustomSelectValue(badgeStyleSelect, items.badgeStyle === 'inline-classic' ? 'inline-classic' : 'pill-solid');
+  setBadgeStyleUi(items.badgeStyle);
   const storedLanguage = normalizeLanguage(items.language || initialLanguagePref);
   if (storedLanguage !== initialLanguagePref) {
     try { localStorage.setItem(LANGUAGE_KEY, storedLanguage); } catch (_) {}
@@ -988,7 +1003,8 @@ leaderboardCountInput.addEventListener('change', () => {
 });
 
 badgeStyleSelect.addEventListener('change', () => {
-  const style = badgeStyleSelect.value === 'inline-classic' ? 'inline-classic' : 'pill-solid';
+  const style = normalizeBadgeStyle(badgeStyleSelect.value);
+  setBadgeStyleUi(style);
   chrome.storage.sync.set({ badgeStyle: style }, () => flash(tr('flashBadgeStyleSaved')));
 });
 
@@ -1006,14 +1022,14 @@ languageToggle?.addEventListener('click', () => {
 form.addEventListener('submit', (e) => {
   e.preventDefault();
   const v = normalize({ trending: trendingInput.value, viral: viralInput.value });
-  const style = badgeStyleSelect.value === 'inline-classic' ? 'inline-classic' : 'pill-solid';
+  const style = normalizeBadgeStyle(badgeStyleSelect.value);
   fill(v);
   chrome.storage.sync.set({ ...v, badgeStyle: style }, () => flash(tr('flashSaved')));
 });
 
 resetBtn.addEventListener('click', () => {
   fill(DEFAULT_THRESHOLDS);
-  setCustomSelectValue(badgeStyleSelect, 'pill-solid');
+  setBadgeStyleUi('pill-solid');
   chrome.storage.sync.set({ ...DEFAULT_THRESHOLDS, badgeStyle: 'pill-solid' }, () => flash(tr('flashReset')));
 });
 

@@ -124,8 +124,8 @@ describe('#45 popup tabs structure (mock A)', () => {
     expect(/id="grok-prompt"/.test(about)).toBe(false);
     expect(/id="grok-article-prompt"/.test(about)).toBe(false);
     expect(/id="theme-toggle-about"/.test(about)).toBe(true);
-    expect(/id="show-update-notes"/.test(about)).toBe(true);
-    expect(/data-i18n="aboutShowUpdateNotes"/.test(about)).toBe(true);
+    expect(/id="show-update-notes"/.test(about)).toBe(false);
+    expect(/data-i18n="aboutShowUpdateNotes"/.test(about)).toBe(false);
   });
 
   it('places Enter-to-reply under Other features, not inside the Grok template editor', () => {
@@ -252,7 +252,8 @@ describe('#45 popup tabs structure (mock A)', () => {
     expect(/<select\b|<option\b/.test(html)).toBe(false);
     expect(/document\.createElement\(\s*['"]option['"]\s*\)/.test(popupJs)).toBe(false);
     expect(/<select\b|<option\b/.test(userScript)).toBe(false);
-    expect((html.match(/class="xvm-select"/g) || []).length).toBe(3);
+    expect((html.match(/class="xvm-select"/g) || []).length).toBe(2);
+    expect((html.match(/data-badge-style="/g) || []).length).toBe(3);
   });
 
   it('loads scripts in order: build-channel → tier-logic → popup-pro → popup filters → popup.js → popup-dashboard', () => {
@@ -321,13 +322,9 @@ describe('#45 dual theme (light warm default + dark slate)', () => {
     ).toBe(true);
   });
 
-  it('About can manually trigger the release notes popup on the current X tab', () => {
-    expect(/show-update-notes/.test(dashJs)).toBe(true);
-    expect(/function\s+showReleaseNotesOnCurrentTab/.test(dashJs)).toBe(true);
-    expect(/chrome\.tabs\.query\(\{\s*active:\s*true,\s*currentWindow:\s*true\s*\}/.test(dashJs)).toBe(true);
-    expect(/chrome\.tabs\.sendMessage\(tabId,\s*\{[\s\S]*type:\s*['"]XVM_RELEASE_NOTES_SHOW_MANUAL['"]/.test(dashJs)).toBe(true);
-    expect(bridgeJs).toMatch(/XVM_RELEASE_NOTES_SHOW_MANUAL/);
-    expect(bridgeJs).toMatch(/window\.postMessage\(\{\s*type:\s*['"]XVM_RELEASE_NOTES_SHOW['"]/);
+  it('does not keep the removed manual update-notes card in the Other tab', () => {
+    expect(/show-update-notes/.test(html)).toBe(false);
+    expect(/show-update-notes/.test(dashJs)).toBe(false);
   });
 
   it('theme toggle persists via chrome.storage.sync.set', () => {
@@ -519,7 +516,7 @@ describe('#69/#72 user self-test polish', () => {
 
   it('gives the Short/Long rate-filter sub-tabs a visible selected + keyboard focus state', () => {
     expect(/\.rf-subcard\s+\.sub-tab-btn\[aria-selected="true"\]\s*\{[\s\S]*?background:\s*var\(--accent\)\s*!important/.test(html)).toBe(true);
-    expect(/\.rf-subcard\s+\.sub-tab-btn\[aria-selected="true"\]\s*\{[\s\S]*?color:\s*#0b1120\s*!important/.test(html)).toBe(true);
+    expect(/\.rf-subcard\s+\.sub-tab-btn\[aria-selected="true"\]\s*\{[\s\S]*?color:\s*var\(--accent-fg\)\s*!important/.test(html)).toBe(true);
     expect(/\.rf-subcard\s+\.sub-tab-btn:hover\s*\{[\s\S]*?background:\s*var\(--surface\)\s*!important/.test(html)).toBe(true);
     expect(/\.rf-subcard\s+\.sub-tab-btn:focus-visible\s*\{[\s\S]*?outline:\s*2px\s+solid\s+var\(--accent\)/.test(html)).toBe(true);
   });
@@ -769,11 +766,11 @@ describe('#45 i18n lock-step (content.js i18n() ↔ bridge CONTENT_MESSAGE_KEYS 
     expect(missingJa, `popup.html references data-i18n keys missing from _locales/ja: ${missingJa.join(', ')}`).toEqual([]);
   });
 
-  it('keeps package and extension versions in sync for v1.18.24', () => {
-    expect(manifest.version).toBe('1.18.24');
-    expect(pkg.version).toBe('1.18.24');
-    expect(packageLock.version).toBe('1.18.24');
-    expect(packageLock.packages?.['']?.version).toBe('1.18.24');
+  it('keeps package and extension versions in sync for v1.18.25', () => {
+    expect(manifest.version).toBe('1.18.25');
+    expect(pkg.version).toBe('1.18.25');
+    expect(packageLock.version).toBe('1.18.25');
+    expect(packageLock.packages?.['']?.version).toBe('1.18.25');
   });
 
   it('renders the popup footer version from the extension manifest', () => {

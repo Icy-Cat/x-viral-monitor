@@ -230,7 +230,9 @@ window.addEventListener('message', (event) => {
   localizedStrings = event.data.messages || localizedStrings;
   applyLocalizedUi();
   velocityThresholds = normalizeThresholds(event.data.thresholds);
-  badgeStyle = event.data.badgeStyle === 'inline-classic' ? 'inline-classic' : 'pill-solid';
+  badgeStyle = ['pill-solid', 'inline-classic', 'pill-icon'].includes(event.data.badgeStyle)
+    ? event.data.badgeStyle
+    : 'pill-solid';
   applyBadgeStyle();
   // Apply showBookmarkCount BEFORE renderBadges so the very first
   // post-load render respects the persisted setting — otherwise the
@@ -2085,6 +2087,78 @@ function renderViewCounts() {
     }
   }
 }
+
+// Shared fixed tooltip mounted on document.body so it is never clipped by X's
+// virtualized cellInnerDiv overflow or stacking contexts (matches native X tooltip).
+(function initViewCountTooltip() {
+  if (typeof document === 'undefined') return;
+  let tipEl = null;
+  let activeTarget = null;
+  let showTimer = null;
+
+  const ensureTip = () => {
+    if (tipEl && tipEl.isConnected) return tipEl;
+    tipEl = document.createElement('div');
+    tipEl.className = 'xvm-view-count-tooltip';
+    tipEl.setAttribute('role', 'tooltip');
+    (document.body || document.documentElement).appendChild(tipEl);
+    return tipEl;
+  };
+
+  const hideTip = () => {
+    if (showTimer) {
+      clearTimeout(showTimer);
+      showTimer = null;
+    }
+    activeTarget = null;
+    if (tipEl) tipEl.classList.remove('is-visible');
+  };
+
+  const positionAndShow = (target) => {
+    if (!target?.isConnected) return hideTip();
+    const text = target.getAttribute('data-xvm-tip');
+    if (!text) return hideTip();
+    const el = ensureTip();
+    el.textContent = text;
+    el.classList.add('is-visible');
+    const rect = target.getBoundingClientRect();
+    const tipRect = el.getBoundingClientRect();
+    const margin = 6;
+    const gap = 9;
+    let left = rect.left + (rect.width - tipRect.width) / 2;
+    left = Math.max(margin, Math.min(left, window.innerWidth - tipRect.width - margin));
+    let top = rect.bottom + gap;
+    if (top + tipRect.height > window.innerHeight - margin) {
+      top = Math.max(margin, rect.top - tipRect.height - gap);
+    }
+    el.style.left = `${Math.round(left)}px`;
+    el.style.top = `${Math.round(top)}px`;
+  };
+
+  document.addEventListener('pointerover', (e) => {
+    const target = e.target?.closest?.('.xvm-view-count-link[data-xvm-tip]');
+    if (!target || target === activeTarget) return;
+    hideTip();
+    activeTarget = target;
+    showTimer = setTimeout(() => {
+      showTimer = null;
+      if (activeTarget === target) positionAndShow(target);
+    }, 450);
+  }, true);
+
+  document.addEventListener('pointerout', (e) => {
+    if (!activeTarget) return;
+    const related = e.relatedTarget;
+    if (related && activeTarget.contains(related)) return;
+    const fromTarget = e.target?.closest?.('.xvm-view-count-link[data-xvm-tip]');
+    if (fromTarget === activeTarget) hideTip();
+  }, true);
+
+  document.addEventListener('pointerdown', hideTip, true);
+  window.addEventListener('scroll', hideTip, true);
+  window.addEventListener('blur', hideTip);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hideTip(); });
+})();
 
 // Optimistic bump on the user's own bookmark/unbookmark click — X swaps
 // the testid between "bookmark" and "removeBookmark" instantly but the

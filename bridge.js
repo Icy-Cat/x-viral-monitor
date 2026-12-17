@@ -453,7 +453,9 @@ async function pushSettings(raw) {
     leaderboardEdgeHideEnabled: raw?.leaderboardEdgeHideEnabled !== false,
     leaderboardCount: normalizeLeaderboardCount(raw?.leaderboardCount),
     leaderboardColumns: normalizeLeaderboardColumns(raw?.leaderboardColumns),
-    badgeStyle: raw?.badgeStyle === 'inline-classic' ? 'inline-classic' : 'pill-solid',
+    badgeStyle: ['pill-solid', 'inline-classic', 'pill-icon'].includes(raw?.badgeStyle)
+      ? raw.badgeStyle
+      : 'pill-solid',
     language: normalizeLanguage(raw?.language),
     effectiveLanguage: getEffectiveLanguageId(raw?.language),
     messages: await getLocalizedMessages(raw?.language),
