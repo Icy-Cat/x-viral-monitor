@@ -135,7 +135,7 @@
       <p class="rf-rule-hint" data-k="rfRuleHint"></p>
 
       <div class="rf-actions">
-        <button type="button" id="rf-reset" class="rf-btn-ghost" data-k="rfReset"></button>
+        <button type="button" id="rf-reset" class="btn-reset" data-k="rfReset"></button>
       </div>
       <div class="rf-msg" id="rf-msg"></div>
     `;
@@ -215,6 +215,10 @@
     });
 
     section.querySelector('#rf-reset').addEventListener('click', async () => {
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+      }
       applyTo(section, DEFAULTS);
       currentSettings = { ...DEFAULTS };
       await storageSet({ [STORAGE_KEY]: DEFAULTS });

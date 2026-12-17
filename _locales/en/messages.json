@@ -35,7 +35,10 @@
     "message": "Saved"
   },
   "btnReset": {
-    "message": "Reset"
+    "message": "Restore defaults"
+  },
+  "btnConfirmRestore": {
+    "message": "Click again to confirm"
   },
   "btnAdd": {
     "message": "Add"
@@ -50,7 +53,7 @@
     "message": "Saved ✓"
   },
   "flashReset": {
-    "message": "Reset ✓"
+    "message": "Restored defaults"
   },
   "featureCopyMdTitle": {
     "message": "Copy tweet as Markdown"
@@ -461,10 +464,10 @@
   "rfRatePerMin":    { "message": "views / min ≥" },
   "rfAbsoluteViews": { "message": "total views ≥" },
   "rfRuleHint":      { "message": "Rule: keep if (views/min > rate threshold) OR (total views > absolute threshold). Otherwise hide." },
-  "rfReset":         { "message": "Reset defaults" },
+  "rfReset":         { "message": "Restore defaults" },
   "rfSave":          { "message": "Save" },
   "rfSavedOk":       { "message": "Saved ✓" },
-  "rfResetOk":       { "message": "Reset ✓" },
+  "rfResetOk":       { "message": "Restored defaults" },
   "featureLeaderboardResetPos":  { "message": "Reset leaderboard position" },
   "featureLeaderboardResetDone": { "message": "Reset — please refresh the page." },
   "accRateFilter":    { "message": "Velocity filter" },

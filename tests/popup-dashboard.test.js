@@ -75,12 +75,10 @@ describe('#45 popup tabs structure (mock A)', () => {
     expect(/<symbol id="icon-moon"/.test(html)).toBe(true);
   });
 
-  it('Pro tab includes inline activate form + Coming-soon M2 list', () => {
+  it('Pro tab includes inline activate form without obsolete Coming-soon list', () => {
     const pro = html.match(/data-tab-panel="pro"[\s\S]*?(?=role="tabpanel"|<\/section>\s*$)/)?.[0] || '';
     expect(/id="activate-inline"/.test(pro)).toBe(true);
-    expect(/class="coming-list"/.test(pro)).toBe(true);
-    // 3 stubs: color-card, webhook, bark
-    expect((pro.match(/icon-palette|icon-webhook|icon-bell/g) || []).length).toBeGreaterThanOrEqual(3);
+    expect(/class="coming-list"/.test(pro)).toBe(false);
   });
 
   it('Filter tab hosts #rate-filter-section', () => {
@@ -225,7 +223,8 @@ describe('#45 popup tabs structure (mock A)', () => {
     expect(/id="ai-reply-count"/.test(ai)).toBe(true);
     expect(/id="ai-api-key"/.test(ai)).toBe(true);
     expect(/id="ai-test-connection"/.test(ai)).toBe(true);
-    expect(/id="ai-provider-save"/.test(ai)).toBe(true);
+    expect(/id="ai-provider-save"/.test(ai)).toBe(false);
+    expect(/id="ai-provider-status"/.test(ai)).toBe(true);
     expect(/id="grok-template-select"/.test(ai)).toBe(true);
     expect(/id="grok-prompt"/.test(ai)).toBe(true);
   });
@@ -514,11 +513,12 @@ describe('#69/#72 user self-test polish', () => {
     expect(/\.lf-section\s+#lf-list-input\s*\{[\s\S]*?text-overflow:\s*ellipsis/.test(html)).toBe(true);
   });
 
-  it('gives the Short/Long rate-filter sub-tabs a visible selected + keyboard focus state', () => {
-    expect(/\.rf-subcard\s+\.sub-tab-btn\[aria-selected="true"\]\s*\{[\s\S]*?background:\s*var\(--accent\)\s*!important/.test(html)).toBe(true);
-    expect(/\.rf-subcard\s+\.sub-tab-btn\[aria-selected="true"\]\s*\{[\s\S]*?color:\s*var\(--accent-fg\)\s*!important/.test(html)).toBe(true);
-    expect(/\.rf-subcard\s+\.sub-tab-btn:hover\s*\{[\s\S]*?background:\s*var\(--surface\)\s*!important/.test(html)).toBe(true);
-    expect(/\.rf-subcard\s+\.sub-tab-btn:focus-visible\s*\{[\s\S]*?outline:\s*2px\s+solid\s+var\(--accent\)/.test(html)).toBe(true);
+  it('gives sub-tabs a unified segmented control selected + keyboard focus state', () => {
+    expect(/\.sub-tab-btn\[aria-selected="true"\]\s*\{[\s\S]*?background:\s*var\(--surface\)/.test(html)).toBe(true);
+    expect(/\.sub-tab-btn\[aria-selected="true"\]\s*\{[\s\S]*?color:\s*var\(--text\)/.test(html)).toBe(true);
+    expect(/\.sub-tab-btn:focus-visible\s*\{[\s\S]*?outline:\s*2px\s+solid\s+var\(--accent\)/.test(html)).toBe(true);
+    expect(/\.rf-subcard\s+\.sub-tab-btn\[aria-selected="true"\]::after/.test(html)).toBe(false);
+    expect(/\.rf-subcard\s+\.sub-tabbar\s*\{[\s\S]*?background:\s*var\(--bg\)/.test(html)).toBe(true);
   });
 
   it('renders the leaderboard Hot only switch with shared state sync hooks', () => {
@@ -766,11 +766,11 @@ describe('#45 i18n lock-step (content.js i18n() ↔ bridge CONTENT_MESSAGE_KEYS 
     expect(missingJa, `popup.html references data-i18n keys missing from _locales/ja: ${missingJa.join(', ')}`).toEqual([]);
   });
 
-  it('keeps package and extension versions in sync for v1.18.25', () => {
-    expect(manifest.version).toBe('1.18.25');
-    expect(pkg.version).toBe('1.18.25');
-    expect(packageLock.version).toBe('1.18.25');
-    expect(packageLock.packages?.['']?.version).toBe('1.18.25');
+  it('keeps package and extension versions in sync for v1.18.26', () => {
+    expect(manifest.version).toBe('1.18.26');
+    expect(pkg.version).toBe('1.18.26');
+    expect(packageLock.version).toBe('1.18.26');
+    expect(packageLock.packages?.['']?.version).toBe('1.18.26');
   });
 
   it('renders the popup footer version from the extension manifest', () => {
@@ -850,11 +850,14 @@ describe('#15 AI comment provider contract', () => {
     expect(popupJs).toContain("} else if (aiProviderSelect.value === 'openai-compatible') {\n    applyAiPlatformPreset(aiPlatformSelect?.value, true);");
   });
 
-  it('shows temporary success feedback on the AI provider save button', () => {
-    expect(popupJs).toContain('const buttonRestoreTimers = new WeakMap()');
-    expect(popupJs).toContain('function showButtonSaved(button)');
-    expect(popupJs).toContain("button.textContent = tr('btnSaved') || tr('flashSaved') || 'Saved'");
-    expect(popupJs).toContain('showButtonSaved(aiProviderSaveBtn)');
+  it('auto-saves thresholds and AI provider settings without manual Save buttons', () => {
+    expect(html).not.toContain('data-i18n="btnSave"');
+    expect(html).toContain('id="thresholds-status"');
+    expect(html).toContain('id="ai-provider-status"');
+    expect(popupJs).toContain('function showSavedPill(el)');
+    expect(popupJs).toContain('function scheduleAiProviderSave()');
+    expect(popupJs).toContain('function scheduleThresholdsSave()');
+    expect(popupJs).toContain('flushPendingAutoSaves');
   });
 
   it('does not render a separate third-party AI candidate panel in bridge', () => {

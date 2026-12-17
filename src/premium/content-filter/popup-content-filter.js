@@ -172,8 +172,8 @@
       <details class="cf-custom" id="cf-whitelist-details">
         <summary data-k="cfWhitelistTitle"></summary>
         <label class="rf-scope-switch cf-following">
-          <input type="checkbox" id="cf-whitelistFollowing" />
           <span data-k="cfWhitelistFollowing"></span>
+          <span class="switch"><input type="checkbox" id="cf-whitelistFollowing" /><span class="slider"></span></span>
         </label>
         <label class="rf-row cf-whitelist"><span data-k="cfWhitelistHandles"></span><input type="text" id="cf-whitelistHandles" /></label>
         <label class="rf-row cf-whitelist"><span data-k="cfBlacklistHandles"></span><input type="text" id="cf-blacklistHandles" /></label>
@@ -199,7 +199,7 @@
 
       <p class="rf-rule-hint" data-k="cfRuleHint"></p>
       <div class="rf-actions">
-        <button type="button" id="cf-reset" class="rf-btn-ghost" data-k="rfReset"></button>
+        <button type="button" id="cf-reset" class="btn-reset" data-k="rfReset"></button>
       </div>
       <div class="rf-msg" id="cf-msg"></div>
     `;
@@ -398,7 +398,35 @@
       applyTo(section, settings);
       scheduleAutoSave();
     });
-    section.querySelector('#cf-reset').addEventListener('click', async () => {
+    let resetConfirmTimer = null;
+    const cfResetBtn = section.querySelector('#cf-reset');
+    cfResetBtn.addEventListener('click', async () => {
+      if (cfResetBtn.dataset.confirm !== '1') {
+        cfResetBtn.dataset.defaultLabel = cfResetBtn.textContent;
+        cfResetBtn.dataset.confirm = '1';
+        cfResetBtn.textContent = t('btnConfirmRestore') || 'Click again to confirm';
+        clearTimeout(resetConfirmTimer);
+        resetConfirmTimer = setTimeout(() => {
+          delete cfResetBtn.dataset.confirm;
+          if (cfResetBtn.dataset.defaultLabel != null) {
+            cfResetBtn.textContent = cfResetBtn.dataset.defaultLabel;
+            delete cfResetBtn.dataset.defaultLabel;
+          }
+          resetConfirmTimer = null;
+        }, 3000);
+        return;
+      }
+      clearTimeout(resetConfirmTimer);
+      resetConfirmTimer = null;
+      delete cfResetBtn.dataset.confirm;
+      if (cfResetBtn.dataset.defaultLabel != null) {
+        cfResetBtn.textContent = cfResetBtn.dataset.defaultLabel;
+        delete cfResetBtn.dataset.defaultLabel;
+      }
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+      }
       settings = normalize(DEFAULTS);
       await storageSet({ [STORAGE_KEY]: settings });
       applyExternal(settings);

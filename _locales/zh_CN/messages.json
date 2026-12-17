@@ -33,7 +33,10 @@
     "message": "保存成功"
   },
   "btnReset": {
-    "message": "重置"
+    "message": "恢复默认"
+  },
+  "btnConfirmRestore": {
+    "message": "再次点击确认"
   },
   "btnAdd": {
     "message": "新增"
@@ -48,7 +51,7 @@
     "message": "已保存 ✓"
   },
   "flashReset": {
-    "message": "已重置 ✓"
+    "message": "已恢复默认"
   },
   "featureCopyMdTitle": {
     "message": "复制推文为 Markdown"
@@ -462,9 +465,9 @@
   "rfReset":         { "message": "恢复默认" },
   "rfSave":          { "message": "保存" },
   "rfSavedOk":       { "message": "已保存 ✓" },
-  "rfResetOk":       { "message": "已重置 ✓" },
+  "rfResetOk":       { "message": "已恢复默认" },
   "featureLeaderboardResetPos":  { "message": "重置流速榜位置" },
-  "featureLeaderboardResetDone": { "message": "已重置,请刷新页面。" },
+  "featureLeaderboardResetDone": { "message": "已重置，请刷新页面。" },
   "accRateFilter":    { "message": "流速过滤" },
   "accRateFilterSub": { "message": "Pro" },
   "accLeaderboard":   { "message": "流速榜与徽章" },

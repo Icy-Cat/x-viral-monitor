@@ -33,7 +33,10 @@
     "message": "保存しました"
   },
   "btnReset": {
-    "message": "リセット"
+    "message": "デフォルトに戻す"
+  },
+  "btnConfirmRestore": {
+    "message": "もう一度押して確認"
   },
   "btnAdd": {
     "message": "追加"
@@ -48,7 +51,7 @@
     "message": "保存しました ✓"
   },
   "flashReset": {
-    "message": "リセットしました ✓"
+    "message": "デフォルトに戻しました"
   },
   "featureCopyMdTitle": {
     "message": "投稿を Markdown としてコピー"
@@ -459,10 +462,10 @@
   "rfRatePerMin":    { "message": "views / 分 ≥" },
   "rfAbsoluteViews": { "message": "総表示数 ≥" },
   "rfRuleHint":      { "message": "ルール: (views/min > 速度閾値) または (総表示数 > 絶対閾値) いずれか成立で表示, それ以外は非表示。" },
-  "rfReset":         { "message": "デフォルト" },
+  "rfReset":         { "message": "デフォルトに戻す" },
   "rfSave":          { "message": "保存" },
   "rfSavedOk":       { "message": "保存しました ✓" },
-  "rfResetOk":       { "message": "リセット ✓" },
+  "rfResetOk":       { "message": "デフォルトに戻しました" },
   "featureLeaderboardResetPos":  { "message": "ランキング位置をリセット" },
   "featureLeaderboardResetDone": { "message": "リセットしました。ページを更新してください。" },
   "accRateFilter":    { "message": "流速フィルター" },

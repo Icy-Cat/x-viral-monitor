@@ -358,6 +358,7 @@ const form = document.getElementById('settings-form');
 const trendingInput = document.getElementById('trending');
 const viralInput = document.getElementById('viral');
 const resetBtn = document.getElementById('reset');
+const thresholdsStatus = document.getElementById('thresholds-status');
 const statusEl = document.getElementById('status');
 const leaderboardToggle = document.getElementById('feat-leaderboard');
 const leaderboardEdgeHideToggle = document.getElementById('lb-edge-hide');
@@ -388,7 +389,7 @@ const aiApiKeyInput = document.getElementById('ai-api-key');
 const aiGrokSummary = document.getElementById('ai-grok-summary');
 const aiConnectionGrid = document.getElementById('ai-connection-grid');
 const aiProviderHint = document.getElementById('ai-provider-hint');
-const aiProviderSaveBtn = document.getElementById('ai-provider-save');
+const aiProviderStatus = document.getElementById('ai-provider-status');
 const aiTestConnectionBtn = document.getElementById('ai-test-connection');
 const aiTestStatus = document.getElementById('ai-test-status');
 
@@ -623,22 +624,17 @@ function flash(msg) {
   flash._t = setTimeout(() => { statusEl.textContent = ''; }, 2000);
 }
 
-const buttonRestoreTimers = new WeakMap();
+const savedPillTimers = new WeakMap();
 
-function showButtonSaved(button) {
-  if (!button) return;
-  const originalLabel = button.dataset.defaultLabel || button.textContent || tr('btnSave') || 'Save';
-  button.dataset.defaultLabel = originalLabel;
-  const existing = buttonRestoreTimers.get(button);
-  if (existing) clearTimeout(existing);
-  button.textContent = tr('btnSaved') || tr('flashSaved') || 'Saved';
-  button.disabled = true;
-  const timer = setTimeout(() => {
-    button.textContent = button.dataset.defaultLabel || tr('btnSave') || 'Save';
-    button.disabled = false;
-    buttonRestoreTimers.delete(button);
-  }, 1500);
-  buttonRestoreTimers.set(button, timer);
+function showSavedPill(el) {
+  if (!el) return;
+  el.dataset.on = '1';
+  const prev = savedPillTimers.get(el);
+  if (prev) clearTimeout(prev);
+  savedPillTimers.set(el, setTimeout(() => {
+    delete el.dataset.on;
+    savedPillTimers.delete(el);
+  }, 1400));
 }
 
 function fill(v) {
@@ -778,10 +774,7 @@ function scheduleGrokTemplateSave() {
 }
 
 function showGrokTemplateSaved() {
-  if (!grokTplStatus) return;
-  grokTplStatus.dataset.on = '1';
-  clearTimeout(showGrokTemplateSaved._t);
-  showGrokTemplateSaved._t = setTimeout(() => { delete grokTplStatus.dataset.on; }, 1400);
+  showSavedPill(grokTplStatus);
 }
 
 function persistGrokTemplates(messageKey = '') {
@@ -936,6 +929,28 @@ aiProviderOptions.forEach((btn) => {
   });
 });
 
+let aiProviderSaveTimer = null;
+let aiProviderDirty = false;
+
+function commitAiProviderSettings({ normalizeReplyCount = false } = {}) {
+  clearTimeout(aiProviderSaveTimer);
+  aiProviderSaveTimer = null;
+  aiProviderDirty = false;
+  if (normalizeReplyCount && aiReplyCountInput) {
+    aiReplyCountInput.value = normalizeAiReplyCount(aiReplyCountInput.value);
+  }
+  saveAiProviderSettings(() => {
+    showSavedPill(aiProviderStatus);
+    flash(tr('flashAiProviderSaved') || 'AI provider settings saved');
+  });
+}
+
+function scheduleAiProviderSave() {
+  aiProviderDirty = true;
+  clearTimeout(aiProviderSaveTimer);
+  aiProviderSaveTimer = setTimeout(() => commitAiProviderSettings(), 400);
+}
+
 aiProviderSelect?.addEventListener('change', () => {
   if (aiProviderSelect.value === 'ollama') {
     if (aiBaseUrlInput) aiBaseUrlInput.value = 'http://localhost:11434';
@@ -945,26 +960,31 @@ aiProviderSelect?.addEventListener('change', () => {
   }
   updateAiProviderFields();
   setAiTestStatus('');
+  commitAiProviderSettings();
 });
 
 aiPlatformSelect?.addEventListener('change', () => {
   applyAiPlatformPreset(aiPlatformSelect.value, true);
   updateAiProviderFields();
   setAiTestStatus('');
+  commitAiProviderSettings();
 });
 
-aiProviderSaveBtn?.addEventListener('click', () => {
-  aiProviderSaveBtn.disabled = true;
-  saveAiProviderSettings(() => {
-    updateAiProviderFields();
-    flash(tr('flashAiProviderSaved') || 'AI provider settings saved');
-    showButtonSaved(aiProviderSaveBtn);
+[aiBaseUrlInput, aiModelInput, aiApiKeyInput, aiReplyCountInput].forEach((input) => {
+  input?.addEventListener('input', scheduleAiProviderSave);
+  input?.addEventListener('change', () => {
+    if (aiProviderDirty || input === aiReplyCountInput) {
+      commitAiProviderSettings({ normalizeReplyCount: input === aiReplyCountInput });
+    }
   });
 });
 
 aiTestConnectionBtn?.addEventListener('click', () => {
   setAiTestStatus(tr('aiTestRunning') || 'Testing connection...');
   aiTestConnectionBtn.disabled = true;
+  clearTimeout(aiProviderSaveTimer);
+  aiProviderSaveTimer = null;
+  aiProviderDirty = false;
   saveAiProviderSettings(() => {
     chrome.runtime.sendMessage({ type: 'XVM_AI_TEST_CONNECTION' }, (res) => {
       aiTestConnectionBtn.disabled = false;
@@ -988,7 +1008,37 @@ const commitGrokTemplateEdits = () => { clearTimeout(grokTemplateSaveTimer); flu
 window.addEventListener('blur', commitGrokTemplateEdits);
 window.addEventListener('pagehide', commitGrokTemplateEdits);
 
+const confirmTimers = new WeakMap();
+
+function disarmConfirm(btn) {
+  if (!btn || btn.dataset.confirm !== '1') return;
+  const timer = confirmTimers.get(btn);
+  if (timer) clearTimeout(timer);
+  confirmTimers.delete(btn);
+  delete btn.dataset.confirm;
+  if (btn.dataset.defaultLabel != null) {
+    btn.textContent = btn.dataset.defaultLabel;
+    delete btn.dataset.defaultLabel;
+  }
+}
+
+function requireInlineConfirm(btn, confirmLabel) {
+  if (!btn) return true;
+  if (btn.dataset.confirm === '1') {
+    disarmConfirm(btn);
+    return true;
+  }
+  btn.dataset.defaultLabel = btn.textContent;
+  btn.dataset.confirm = '1';
+  btn.textContent = confirmLabel;
+  const prev = confirmTimers.get(btn);
+  if (prev) clearTimeout(prev);
+  confirmTimers.set(btn, setTimeout(() => disarmConfirm(btn), 3000));
+  return false;
+}
+
 grokPromptResetBtn?.addEventListener('click', () => {
+  if (!requireInlineConfirm(grokPromptResetBtn, tr('btnConfirmRestore') || 'Click again to confirm')) return;
   clearTimeout(grokTemplateSaveTimer);
   grokTemplatesState = DEFAULT_FEATURES.grokPromptTemplates.map((tpl) => ({ ...tpl }));
   grokSelectedTemplateId = DEFAULT_FEATURES.grokSelectedPromptId;
@@ -1019,18 +1069,65 @@ languageToggle?.addEventListener('click', () => {
   applyLanguageChange(next);
 });
 
+let thresholdsSaveTimer = null;
+let thresholdsDirty = false;
+
+function commitThresholds({ normalizeInputs = false } = {}) {
+  clearTimeout(thresholdsSaveTimer);
+  thresholdsSaveTimer = null;
+  if (!normalizeInputs && (trendingInput.value.trim() === '' || viralInput.value.trim() === '')) {
+    return;
+  }
+  thresholdsDirty = false;
+  const v = normalize({ trending: trendingInput.value, viral: viralInput.value });
+  if (normalizeInputs) {
+    fill(v);
+  } else {
+    updateRangeLabels(v);
+  }
+  const style = normalizeBadgeStyle(badgeStyleSelect.value);
+  chrome.storage.sync.set({ ...v, badgeStyle: style }, () => {
+    showSavedPill(thresholdsStatus);
+    flash(tr('flashSaved'));
+  });
+}
+
+function scheduleThresholdsSave() {
+  thresholdsDirty = true;
+  if (trendingInput.value.trim() !== '' && viralInput.value.trim() !== '') {
+    updateRangeLabels(normalize({ trending: trendingInput.value, viral: viralInput.value }));
+  }
+  clearTimeout(thresholdsSaveTimer);
+  thresholdsSaveTimer = setTimeout(() => commitThresholds(), 400);
+}
+
+[trendingInput, viralInput].forEach((input) => {
+  input?.addEventListener('input', scheduleThresholdsSave);
+  input?.addEventListener('change', () => commitThresholds({ normalizeInputs: true }));
+});
+
+const flushPendingAutoSaves = () => {
+  if (thresholdsDirty) commitThresholds({ normalizeInputs: true });
+  if (aiProviderDirty) commitAiProviderSettings({ normalizeReplyCount: true });
+};
+window.addEventListener('blur', flushPendingAutoSaves);
+window.addEventListener('pagehide', flushPendingAutoSaves);
+
 form.addEventListener('submit', (e) => {
   e.preventDefault();
-  const v = normalize({ trending: trendingInput.value, viral: viralInput.value });
-  const style = normalizeBadgeStyle(badgeStyleSelect.value);
-  fill(v);
-  chrome.storage.sync.set({ ...v, badgeStyle: style }, () => flash(tr('flashSaved')));
+  commitThresholds({ normalizeInputs: true });
 });
 
 resetBtn.addEventListener('click', () => {
+  clearTimeout(thresholdsSaveTimer);
+  thresholdsSaveTimer = null;
+  thresholdsDirty = false;
   fill(DEFAULT_THRESHOLDS);
   setBadgeStyleUi('pill-solid');
-  chrome.storage.sync.set({ ...DEFAULT_THRESHOLDS, badgeStyle: 'pill-solid' }, () => flash(tr('flashReset')));
+  chrome.storage.sync.set({ ...DEFAULT_THRESHOLDS, badgeStyle: 'pill-solid' }, () => {
+    showSavedPill(thresholdsStatus);
+    flash(tr('flashReset'));
+  });
 });
 
 // #45 dev3 add-on: leaderboard "reset position" button. Clears the three
