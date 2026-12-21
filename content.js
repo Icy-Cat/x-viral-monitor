@@ -1494,8 +1494,15 @@ function getTweetDataForArticle(article, tweetId) {
   const isNestedTweet = Boolean(article.parentElement?.closest?.('article[data-testid="tweet"], article'));
   if (isLegacyTweet && !isNestedTweet) return null;
 
+  const isOwnNode = (node) => {
+    if (!node) return false;
+    if (node.closest && node.closest('article[data-testid="tweet"], article') !== article) return false;
+    const embeddedEl = node.closest?.('div[role="link"], [data-testid="simpleTweet"]');
+    if (embeddedEl && embeddedEl !== article && (!article.contains || article.contains(embeddedEl))) return false;
+    return true;
+  };
   const own = (selector) => Array.from(article.querySelectorAll(selector))
-    .find((node) => node.closest('article[data-testid="tweet"], article') === article);
+    .find(isOwnNode);
   const readCount = (element) => {
     const match = String(element?.getAttribute('aria-label') || '').match(/\d[\d.,\s\u00a0\u202f]*/);
     return match ? Number.parseInt(match[0].replace(/\D/g, ''), 10) || 0 : 0;
@@ -1511,7 +1518,7 @@ function getTweetDataForArticle(article, tweetId) {
     }
   };
   const timeNodes = Array.from(article.querySelectorAll('time[datetime]'))
-    .filter((node) => node.closest('article[data-testid="tweet"], article') === article);
+    .filter(isOwnNode);
   const matchingTime = timeNodes.find((node) => {
     const href = node.closest?.('a[href*="/status/"]')?.getAttribute?.('href') || '';
     const linkId = href.match(/\/status\/(\d+)(?:[/?#]|$)/)?.[1];
@@ -1683,7 +1690,23 @@ function renderBadges() {
     const tweetId = getTweetIdFromArticle(article);
     if (!tweetId) continue;
     const data = getTweetDataForArticle(article, tweetId);
-    if (!data) continue;
+    if (!data) {
+      if (article.hasAttribute('data-xvm-scored') && article.getAttribute?.('data-xvm-scored-id') !== tweetId) {
+        article.querySelectorAll(':scope .xvm-badge').forEach((badge) => {
+          if (!badge.closest || badge.closest('article[data-testid="tweet"], article') === article) {
+            const qCard = badge.closest?.('div[role="link"]');
+            if (qCard && qCard !== article && (!article.contains || article.contains(qCard))) {
+              qCard.removeAttribute?.('data-xvm-scored');
+              qCard.removeAttribute?.('data-xvm-scored-id');
+            }
+            badge.remove();
+          }
+        });
+        article.removeAttribute('data-xvm-scored');
+        article.removeAttribute?.('data-xvm-scored-id');
+      }
+      continue;
+    }
 
     const alreadyScored = article.hasAttribute('data-xvm-scored')
       && article.getAttribute('data-xvm-scored-id') === tweetId;
@@ -1692,6 +1715,11 @@ function renderBadges() {
       if (article.hasAttribute('data-xvm-scored')) {
         article.querySelectorAll(':scope .xvm-badge').forEach((badge) => {
           if (!badge.closest || badge.closest('article[data-testid="tweet"], article') === article) {
+            const qCard = badge.closest?.('div[role="link"]');
+            if (qCard && qCard !== article && (!article.contains || article.contains(qCard))) {
+              qCard.removeAttribute?.('data-xvm-scored');
+              qCard.removeAttribute?.('data-xvm-scored-id');
+            }
             badge.remove();
           }
         });
@@ -1699,7 +1727,12 @@ function renderBadges() {
       }
 
       const own = (selector) => Array.from(article.querySelectorAll(selector))
-        .find((node) => node.closest('article[data-testid="tweet"], article') === article);
+        .find((node) => {
+          if (node.closest('article[data-testid="tweet"], article') !== article) return false;
+          const embeddedEl = node.closest?.('div[role="link"], [data-testid="simpleTweet"]');
+          if (embeddedEl && embeddedEl !== article && (!article.contains || article.contains(embeddedEl))) return false;
+          return true;
+        });
       let caretBtn = own('[data-testid="caret"]');
       let userName = own('[data-testid="User-Name"]');
       if (!userName) {
@@ -3780,6 +3813,12 @@ function getTweetPermalinkFromArticle(article, tweetId = '') {
   const links = article.querySelectorAll('a[href*="/status/"]');
   for (const link of links) {
     if (link.closest && link.closest('article[data-testid="tweet"], article') !== article) continue;
+    const embeddedEl = link.closest?.('div[role="link"], [data-testid="simpleTweet"]');
+    if (embeddedEl && embeddedEl !== article && (!article.contains || article.contains(embeddedEl))) continue;
+    if (!tweetId) {
+      const bodyEl = link.closest?.('[data-testid="tweetText"], div[dir="auto"][lang], [data-testid="twitterArticleRichTextView"], [data-testid="longformRichTextComponent"], [data-testid="card.wrapper"]');
+      if (bodyEl && bodyEl !== article && (!article.contains || article.contains(bodyEl))) continue;
+    }
     const href = link.getAttribute('href') || '';
     const match = href.match(/(?:^|\/\/[^/]+)\/([^/]+)\/status\/(\d+)/);
     if (!match) continue;
@@ -4147,24 +4186,75 @@ document.addEventListener('keydown', (e) => {
 });
 
 function getTweetIdFromArticle(article) {
-  const ownLinks = (selector) => Array.from(article.querySelectorAll(selector))
-    .filter((link) => link.closest('article[data-testid="tweet"], article') === article);
-  const idFromLink = (link) => link?.getAttribute('href')?.match(/\/status\/(\d+)(?:[/?#]|$)/)?.[1] || null;
-  const analyticsLink = ownLinks('a[href*="/status/"][href*="/analytics"]')[0];
+  const EMBEDDED_SEL = 'div[role="link"], [data-testid="simpleTweet"]';
+  const BODY_SEL = '[data-testid="tweetText"], div[dir="auto"][lang], [data-testid="twitterArticleRichTextView"], [data-testid="longformRichTextComponent"], [data-testid="card.wrapper"]';
+  const isOwnNode = (node) => {
+    if (!node) return false;
+    if (node.closest && node.closest('article[data-testid="tweet"], article') !== article) return false;
+    // Legacy X embeds quoted tweets in <div role="link"> and X Articles wrap
+    // embedded tweets in [data-testid="simpleTweet"].
+    const embeddedEl = node.closest?.(EMBEDDED_SEL);
+    if (embeddedEl && embeddedEl !== article && (!article.contains || article.contains(embeddedEl))) return false;
+    return true;
+  };
+  const isInTweetBody = (node) => {
+    const bodyEl = node?.closest?.(BODY_SEL);
+    return Boolean(bodyEl && bodyEl !== article && (!article.contains || article.contains(bodyEl)));
+  };
+  const ownNodes = (selector) => Array.from(article.querySelectorAll(selector)).filter(isOwnNode);
+  const idFromLink = (link) => link?.getAttribute?.('href')?.match(/\/status\/(\d+)(?:[/?#]|$)/)?.[1] || null;
+  const idFromArticleLink = (link) => link?.getAttribute?.('href')?.match(/\/article\/(\d+)(?:[/?#]|$)/)?.[1] || null;
+
+  const analyticsLink = ownNodes('a[href*="/status/"][href*="/analytics"]').find((link) => !isInTweetBody(link));
   const analyticsId = idFromLink(analyticsLink);
   if (analyticsId) return analyticsId;
-  const headerLink = ownLinks('[data-testid="User-Name"] a[href*="/status/"], .x-middot-group a[href*="/status/"]')[0]
-    || ownLinks('time')?.[0]?.closest?.('a[href*="/status/"]');
+
+  const headerLink = ownNodes('[data-testid="User-Name"] a[href*="/status/"], .x-middot-group a[href*="/status/"]')[0];
   const headerId = idFromLink(headerLink);
   if (headerId) return headerId;
-  const links = Array.from(article.querySelectorAll('a[href*="/status/"]'))
-    .filter((link) => link.closest('article[data-testid="tweet"], article') === article);
-  for (const link of links) {
-    const id = idFromLink(link);
-    if (id && tweetDataStore.has(id)) return id;
+
+  // Check every own <time> (focal detail tweets put their timestamp link below
+  // any embedded quote card, so [0] can miss or hit the quoted tweet's <time>).
+  for (const timeEl of ownNodes('time')) {
+    const timeLink = timeEl.closest?.('a[href*="/status/"]');
+    if (timeLink && isOwnNode(timeLink) && !isInTweetBody(timeLink)) {
+      const timeId = idFromLink(timeLink);
+      if (timeId) return timeId;
+    }
   }
-  const firstLink = links[0];
-  return idFromLink(firstLink);
+
+  // Fallback to own non-body status links without consulting tweetDataStore:
+  // preferring cached ids causes an uncached main tweet to steal a quoted,
+  // embedded, or linked tweet's id (and metrics).
+  const ownStatusLinks = ownNodes('a[href*="/status/"]').filter((link) => !isInTweetBody(link));
+  const pageStatusId = typeof location !== 'undefined'
+    ? (location?.pathname || '').match(/\/(?:status|article)\/(\d+)/)?.[1] || ''
+    : '';
+  if (pageStatusId) {
+    const pageMatch = ownStatusLinks.find((link) => idFromLink(link) === pageStatusId);
+    if (pageMatch) return pageStatusId;
+  }
+  const exactPermalink = ownStatusLinks.find((link) => /\/status\/\d+(?:[?#]|$)/.test(link.getAttribute?.('href') || ''));
+  const exactId = idFromLink(exactPermalink);
+  if (exactId) return exactId;
+
+  const fallbackStatusId = idFromLink(ownStatusLinks[0]);
+  if (fallbackStatusId) return fallbackStatusId;
+
+  // X Article read view (<article data-testid="twitterArticleReadView">):
+  // when freshly published (0 views, no /analytics link), resolve its own id
+  // from its non-body /article/<id> link, enclosing tweet article, or URL —
+  // never from prose links inside twitterArticleRichTextView.
+  if (article.getAttribute?.('data-testid') === 'twitterArticleReadView') {
+    const ownArticleLinks = ownNodes('a[href*="/article/"]').filter((link) => !isInTweetBody(link));
+    const articleId = idFromArticleLink(ownArticleLinks[0]);
+    if (articleId) return articleId;
+    const parentArticle = article.parentElement?.closest?.('article[data-testid="tweet"], article');
+    if (parentArticle && parentArticle !== article) return getTweetIdFromArticle(parentArticle);
+    if (pageStatusId) return pageStatusId;
+  }
+
+  return null;
 }
 
 // Periodic re-render for tweets whose data arrived after DOM render
@@ -4328,9 +4418,14 @@ document.addEventListener('click', captureShareContextFromEvent, true);
 function getAuthorInfo(article) {
   // User-Name block (legacy X), .x-middot-group (new X timeline), or
   // [data-anchor-to-hovered-child] (new X detail main tweet) has display name + @handle
-  const own = (selector) => Array.from(article.querySelectorAll(selector))
-    .find((node) => node.closest('article[data-testid="tweet"], article') === article);
-  const nameBlock = article.querySelector('[data-testid="User-Name"]')
+  const own = (selector) => Array.from(article.querySelectorAll?.(selector) || [])
+    .find((node) => {
+      if (node.closest && node.closest('article[data-testid="tweet"], article') !== article) return false;
+      const embeddedEl = node.closest?.('div[role="link"], [data-testid="simpleTweet"]');
+      if (embeddedEl && embeddedEl !== article && (!article.contains || article.contains(embeddedEl))) return false;
+      return true;
+    });
+  const nameBlock = own('[data-testid="User-Name"]')
     || own('.x-middot-group')
     || own('[data-anchor-to-hovered-child]');
   let displayName = '';

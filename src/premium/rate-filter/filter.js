@@ -357,7 +357,7 @@
   // mainArticleIndex); rate-filter had no equivalent, so opening a slow
   // post's own page hid the post and left you staring at its replies.
   function pathStatusId(pathname = window.location?.pathname) {
-    const m = String(pathname || '').match(/\/status\/(\d+)/);
+    const m = String(pathname || '').match(/\/(?:status|article)\/(\d+)/);
     return m ? m[1] : '';
   }
 
@@ -424,15 +424,55 @@
   function articleMeta(art) {
     let m = _artMeta.get(art);
     if (m) return m;
-    const ownLink = (selector) => Array.from(art.querySelectorAll?.(selector) || [])
-      .find((node) => !node.closest || node.closest('article[data-testid="tweet"], article') === art);
-    const a = ownLink('a[href*="/status/"][href*="/analytics"]')
-      || ownLink('[data-testid="User-Name"] a[href*="/status/"], .x-middot-group a[href*="/status/"]')
-      || ownLink('a[href*="/status/"]')
-      || art.querySelector?.('a[href*="/status/"]');
-    const href = a?.getAttribute('href') || '';
-    const mm = href.match(/\/status\/(\d+)/);
-    const tid = mm ? mm[1] : null;
+    const EMBEDDED_SEL = 'div[role="link"], [data-testid="simpleTweet"]';
+    const BODY_SEL = '[data-testid="tweetText"], div[dir="auto"][lang], [data-testid="twitterArticleRichTextView"], [data-testid="longformRichTextComponent"], [data-testid="card.wrapper"]';
+    const isOwnNode = (node) => {
+      if (!node) return false;
+      if (node.closest && node.closest('article[data-testid="tweet"], article') !== art) return false;
+      const embeddedEl = node.closest?.(EMBEDDED_SEL);
+      if (embeddedEl && embeddedEl !== art && (!art.contains || art.contains(embeddedEl))) return false;
+      return true;
+    };
+    const isInTweetBody = (node) => {
+      const bodyEl = node?.closest?.(BODY_SEL);
+      return Boolean(bodyEl && bodyEl !== art && (!art.contains || art.contains(bodyEl)));
+    };
+    const ownNodes = (selector) => Array.from(art.querySelectorAll?.(selector) || []).filter(isOwnNode);
+    const idFromLink = (node) => node?.getAttribute?.('href')?.match(/\/status\/(\d+)(?:[/?#]|$)/)?.[1] || null;
+
+    let tid = idFromLink(ownNodes('a[href*="/status/"][href*="/analytics"]').find((node) => !isInTweetBody(node)))
+      || idFromLink(ownNodes('[data-testid="User-Name"] a[href*="/status/"], .x-middot-group a[href*="/status/"]')[0]);
+    if (!tid) {
+      for (const timeEl of ownNodes('time')) {
+        const timeLink = timeEl.closest?.('a[href*="/status/"]');
+        if (timeLink && isOwnNode(timeLink) && !isInTweetBody(timeLink)) {
+          tid = idFromLink(timeLink);
+          if (tid) break;
+        }
+      }
+    }
+    if (!tid) {
+      const allStatusLinks = Array.from(art.querySelectorAll?.('a[href*="/status/"]') || []);
+      const ownStatusLinks = allStatusLinks.filter((node) => isOwnNode(node) && !isInTweetBody(node));
+      const exactPermalink = ownStatusLinks.find((node) => /\/status\/\d+(?:[?#]|$)/.test(node.getAttribute?.('href') || ''));
+      const fallbackLink = exactPermalink
+        || ownStatusLinks[0]
+        || (!allStatusLinks.length ? art.querySelector?.('a[href*="/status/"]') : null);
+      if (fallbackLink && isOwnNode(fallbackLink) && !isInTweetBody(fallbackLink)) {
+        tid = idFromLink(fallbackLink);
+      }
+    }
+    if (!tid && art.getAttribute?.('data-testid') === 'twitterArticleReadView') {
+      const ownArticleLink = ownNodes('a[href*="/article/"]').find((node) => !isInTweetBody(node));
+      tid = ownArticleLink?.getAttribute?.('href')?.match(/\/article\/(\d+)(?:[/?#]|$)/)?.[1] || null;
+      if (!tid) {
+        const parentArt = art.parentElement?.closest?.('article[data-testid="tweet"], article');
+        if (parentArt && parentArt !== art) tid = articleMeta(parentArt).tid;
+      }
+      if (!tid && typeof location !== 'undefined') {
+        tid = (location?.pathname || '').match(/\/(?:status|article)\/(\d+)/)?.[1] || null;
+      }
+    }
     const cell = art.closest('[data-testid="cellInnerDiv"]') || art;
     m = { tid, cell };
     if (tid) _artMeta.set(art, m);

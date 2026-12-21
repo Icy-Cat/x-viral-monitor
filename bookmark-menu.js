@@ -187,10 +187,14 @@
   function findArticleByTweetId(tweetId) {
     const articles = document.querySelectorAll('article[data-testid="tweet"], article');
     for (const article of articles) {
-      const links = article.querySelectorAll('a[href*="/status/"]');
+      const links = article.querySelectorAll('a[href*="/status/"], a[href*="/article/"]');
       for (const link of links) {
         if (link.closest && link.closest('article[data-testid="tweet"], article') !== article) continue;
-        const m = (link.getAttribute('href') || '').match(/\/status\/(\d+)/);
+        const embeddedEl = link.closest?.('div[role="link"], [data-testid="simpleTweet"]');
+        if (embeddedEl && embeddedEl !== article && (!article.contains || article.contains(embeddedEl))) continue;
+        const bodyEl = link.closest?.('[data-testid="tweetText"], div[dir="auto"][lang], [data-testid="twitterArticleRichTextView"], [data-testid="longformRichTextComponent"], [data-testid="card.wrapper"]');
+        if (bodyEl && bodyEl !== article && (!article.contains || article.contains(bodyEl))) continue;
+        const m = (link.getAttribute('href') || '').match(/\/(?:status|article)\/(\d+)/);
         if (m && m[1] === tweetId) return article;
       }
     }
@@ -246,12 +250,53 @@
   function getTweetIdFromButton(btn) {
     const article = btn.closest('article[data-testid="tweet"], article');
     if (!article) return null;
-    const ownLinks = Array.from(article.querySelectorAll('a[href*="/status/"]'))
-      .filter((link) => !link.closest || link.closest('article[data-testid="tweet"], article') === article);
-    const preferred = ownLinks.find((link) => /\/analytics(?:[/?#]|$)/.test(link.getAttribute('href') || ''))
-      || ownLinks[0];
-    const m = (preferred?.getAttribute('href') || '').match(/\/status\/(\d+)/);
-    return m ? m[1] : null;
+    const EMBEDDED_SEL = 'div[role="link"], [data-testid="simpleTweet"]';
+    const BODY_SEL = '[data-testid="tweetText"], div[dir="auto"][lang], [data-testid="twitterArticleRichTextView"], [data-testid="longformRichTextComponent"], [data-testid="card.wrapper"]';
+    const isOwnNode = (node) => {
+      if (!node) return false;
+      if (node.closest && node.closest('article[data-testid="tweet"], article') !== article) return false;
+      const embeddedEl = node.closest?.(EMBEDDED_SEL);
+      if (embeddedEl && embeddedEl !== article && (!article.contains || article.contains(embeddedEl))) return false;
+      return true;
+    };
+    const isInTweetBody = (node) => {
+      const bodyEl = node?.closest?.(BODY_SEL);
+      return Boolean(bodyEl && bodyEl !== article && (!article.contains || article.contains(bodyEl)));
+    };
+    const ownNodes = (selector) => Array.from(article.querySelectorAll(selector)).filter(isOwnNode);
+    const idFromLink = (link) => link?.getAttribute?.('href')?.match(/\/status\/(\d+)(?:[/?#]|$)/)?.[1] || null;
+
+    const analyticsId = idFromLink(ownNodes('a[href*="/status/"][href*="/analytics"]').find((link) => !isInTweetBody(link)));
+    if (analyticsId) return analyticsId;
+
+    const headerId = idFromLink(ownNodes('[data-testid="User-Name"] a[href*="/status/"], .x-middot-group a[href*="/status/"]')[0]);
+    if (headerId) return headerId;
+
+    for (const timeEl of ownNodes('time')) {
+      const timeLink = timeEl.closest?.('a[href*="/status/"]');
+      if (timeLink && isOwnNode(timeLink) && !isInTweetBody(timeLink)) {
+        const timeId = idFromLink(timeLink);
+        if (timeId) return timeId;
+      }
+    }
+
+    const ownLinks = ownNodes('a[href*="/status/"]').filter((link) => !isInTweetBody(link));
+    const exactPermalink = ownLinks.find((link) => /\/status\/\d+(?:[?#]|$)/.test(link.getAttribute?.('href') || ''));
+    const statusId = idFromLink(exactPermalink || ownLinks[0]);
+    if (statusId) return statusId;
+
+    if (article.getAttribute?.('data-testid') === 'twitterArticleReadView') {
+      const ownArticleLink = ownNodes('a[href*="/article/"]').find((link) => !isInTweetBody(link));
+      const articleId = ownArticleLink?.getAttribute?.('href')?.match(/\/article\/(\d+)(?:[/?#]|$)/)?.[1] || null;
+      if (articleId) return articleId;
+      const parentArticle = article.parentElement?.closest?.('article[data-testid="tweet"], article');
+      if (parentArticle && parentArticle !== article) return getTweetIdFromButton({ closest: () => parentArticle });
+      const pageId = typeof location !== 'undefined'
+        ? (location?.pathname || '').match(/\/(?:status|article)\/(\d+)/)?.[1] || null
+        : null;
+      if (pageId) return pageId;
+    }
+    return null;
   }
 
   async function fetchFoldersDirect() {

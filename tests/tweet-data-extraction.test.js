@@ -1345,3 +1345,420 @@ it('restores view count after like slot on new X timeline and skips when native 
   runRender();
   expect(group.querySelector('.xvm-view-count')).toBeNull();
 });
+
+it('does not attribute quoted tweet id or metrics to an uncached focal detail tweet when /analytics is absent', () => {
+  // Exact DOM shape captured on https://x.com/icycat/status/2135049504089080103
+  // before the main tweet receives view counts (so X omits the /analytics link).
+  const tweetDataStore = new Map([
+    ['2135016476361080844', {
+      id: '2135016476361080844',
+      screenName: 'GCSA_COM',
+      views: 901100,
+      likes: 1200,
+      retweets: 300,
+      replies: 50,
+      bookmarks: 800,
+      createdAt: '2026-12-21T14:16:09.000Z',
+    }],
+  ]);
+
+  const quoteCard = {
+    tagName: 'DIV',
+    getAttribute: (k) => (k === 'role' ? 'link' : null),
+  };
+  const article = {
+    tagName: 'ARTICLE',
+    getAttribute: (k) => (k === 'data-testid' ? 'tweet' : null),
+    contains: (node) => node === quoteCard || node === mainTimeLink || node === quotePhotoLink || node === quoteTime || node === mainTime,
+    hasAttribute: () => false,
+    setAttribute() {},
+    removeAttribute() {},
+  };
+  const quoteTime = {
+    tagName: 'TIME',
+    getAttribute: (k) => (k === 'datetime' ? '2026-12-21T14:16:09.000Z' : null),
+    closest(sel) {
+      if (sel === 'article[data-testid="tweet"], article') return article;
+      if (sel.includes('div[role="link"]')) return quoteCard;
+      if (sel === 'a[href*="/status/"]') return null;
+      return null;
+    },
+  };
+  const quotePhotoLink = {
+    tagName: 'A',
+    getAttribute: (k) => (k === 'href' ? '/GCSA_COM/status/2135016476361080844/photo/1' : null),
+    closest(sel) {
+      if (sel === 'article[data-testid="tweet"], article') return article;
+      if (sel.includes('div[role="link"]')) return quoteCard;
+      return null;
+    },
+  };
+  const mainTimeLink = {
+    tagName: 'A',
+    getAttribute: (k) => (k === 'href' ? '/icycat/status/2135049504089080103' : null),
+    closest(sel) {
+      if (sel === 'article[data-testid="tweet"], article') return article;
+      if (sel === 'a[href*="/status/"]') return mainTimeLink;
+      return null;
+    },
+  };
+  const mainTime = {
+    tagName: 'TIME',
+    getAttribute: (k) => (k === 'datetime' ? '2026-12-21T16:27:23.000Z' : null),
+    closest(sel) {
+      if (sel === 'article[data-testid="tweet"], article') return article;
+      if (sel === 'a[href*="/status/"]') return mainTimeLink;
+      return null;
+    },
+  };
+  article.querySelectorAll = (selector) => {
+    if (selector === 'a[href*="/status/"][href*="/analytics"]') return [];
+    if (selector === '[data-testid="User-Name"] a[href*="/status/"], .x-middot-group a[href*="/status/"]') return [];
+    if (selector === 'time') return [quoteTime, mainTime];
+    if (selector === 'a[href*="/status/"]') return [quotePhotoLink, mainTimeLink];
+    return [];
+  };
+
+  const getTweetIdFromArticle = Function(
+    'tweetDataStore',
+    `${getTweetIdFromArticleSource}; return getTweetIdFromArticle;`,
+  )(tweetDataStore);
+
+  expect(getTweetIdFromArticle(article)).toBe('2135049504089080103');
+
+  // Verify the same focal tweet DOM with no /analytics never steals quoted metrics
+  // in content-filter, rate-filter, or bookmark-menu either.
+  const cfSource = readFileSync(resolve(process.cwd(), 'src/premium/content-filter/filter.js'), 'utf8');
+  const cfStart = cfSource.indexOf('  function getTweetIdFromArticle(art)');
+  const cfEnd = cfSource.indexOf('\n  function pathStatusId(', cfStart);
+  const cfGetId = Function(`${cfSource.slice(cfStart, cfEnd)}; return getTweetIdFromArticle;`)();
+  expect(cfGetId(article)).toBe('2135049504089080103');
+
+  const rfSource = readFileSync(resolve(process.cwd(), 'src/premium/rate-filter/filter.js'), 'utf8');
+  const rfStart = rfSource.indexOf('  const _artMeta = new WeakMap();');
+  const rfEnd = rfSource.indexOf('\n  function articleTweetId(', rfStart);
+  article.closest = () => null;
+  const rfMeta = Function(`${rfSource.slice(rfStart, rfEnd)}; return articleMeta;`)();
+  expect(rfMeta(article).tid).toBe('2135049504089080103');
+
+  const bmSource = readFileSync(resolve(process.cwd(), 'bookmark-menu.js'), 'utf8');
+  const bmStart = bmSource.indexOf('  function getTweetIdFromButton(btn)');
+  const bmEnd = bmSource.indexOf('\n  async function fetchFoldersDirect(', bmStart);
+  const bmGetId = Function(`${bmSource.slice(bmStart, bmEnd)}; return getTweetIdFromButton;`)();
+  const mockBtn = { closest: () => article };
+  expect(bmGetId(mockBtn)).toBe('2135049504089080103');
+});
+
+it('never falls back to a cached quoted or body status link when the main tweet is uncached and has no time tag', () => {
+  const tweetDataStore = new Map([
+    ['2135016476361080844', { views: 901100 }],
+    ['2135000000000000999', { views: 500000 }],
+  ]);
+
+  const quoteCard = { tagName: 'DIV' };
+  const tweetText = { tagName: 'DIV' };
+  const article = {
+    tagName: 'ARTICLE',
+    contains: (node) => node === quoteCard || node === tweetText,
+  };
+  const bodyStatusLink = {
+    getAttribute: (k) => (k === 'href' ? 'https://x.com/other/status/2135000000000000999' : null),
+    closest(sel) {
+      if (sel === 'article[data-testid="tweet"], article') return article;
+      if (sel.includes('[data-testid="tweetText"]')) return tweetText;
+      return null;
+    },
+  };
+  const quotePhotoLink = {
+    getAttribute: (k) => (k === 'href' ? '/GCSA_COM/status/2135016476361080844/photo/1' : null),
+    closest(sel) {
+      if (sel === 'article[data-testid="tweet"], article') return article;
+      if (sel.includes('div[role="link"]')) return quoteCard;
+      return null;
+    },
+  };
+  const mainPermalink = {
+    getAttribute: (k) => (k === 'href' ? '/icycat/status/2135049504089080103' : null),
+    closest(sel) {
+      if (sel === 'article[data-testid="tweet"], article') return article;
+      return null;
+    },
+  };
+
+  const getTweetIdFromArticle = Function(
+    'tweetDataStore',
+    `${getTweetIdFromArticleSource}; return getTweetIdFromArticle;`,
+  )(tweetDataStore);
+
+  // Even when body link and quote photo link precede the main permalink in DOM order
+  // and only the quoted/body tweets are in tweetDataStore, resolve the main permalink.
+  article.querySelectorAll = (selector) => {
+    if (selector === 'a[href*="/status/"]') return [bodyStatusLink, quotePhotoLink, mainPermalink];
+    return [];
+  };
+  expect(getTweetIdFromArticle(article)).toBe('2135049504089080103');
+
+  // If the main tweet has no own status link at all, return null rather than stealing
+  // a quoted or body tweet's id.
+  article.querySelectorAll = (selector) => {
+    if (selector === 'a[href*="/status/"]') return [bodyStatusLink, quotePhotoLink];
+    return [];
+  };
+  expect(getTweetIdFromArticle(article)).toBeNull();
+
+  // Even without quote/body container markers, an uncached main permalink must not
+  // be skipped in favor of a later cached status link.
+  const plainOtherLink = {
+    getAttribute: (k) => (k === 'href' ? 'https://x.com/other/status/2135000000000000999' : null),
+    closest: (sel) => (sel === 'article[data-testid="tweet"], article' ? article : null),
+  };
+  article.querySelectorAll = (selector) => {
+    if (selector === 'a[href*="/status/"]') return [mainPermalink, plainOtherLink];
+    return [];
+  };
+  expect(getTweetIdFromArticle(article)).toBe('2135049504089080103');
+
+  // getTweetPermalinkFromArticle without an explicit tweetId must also skip quote links.
+  const permalinkStart = source.indexOf('function getTweetPermalinkFromArticle(');
+  const permalinkEnd = source.indexOf('\nfunction leaderboardCellForArticle(', permalinkStart);
+  const getTweetPermalinkFromArticle = Function(
+    `${source.slice(permalinkStart, permalinkEnd)}; return getTweetPermalinkFromArticle;`,
+  )();
+  article.querySelectorAll = (selector) => {
+    if (selector === 'a[href*="/status/"]') return [quotePhotoLink, bodyStatusLink, mainPermalink];
+    return [];
+  };
+  expect(getTweetPermalinkFromArticle(article)).toBe('https://x.com/icycat/status/2135049504089080103');
+});
+
+it('ignores unlinked <time> elements inside a legacy quote card in getTweetDataForArticle', () => {
+  const domDataStart = source.indexOf('function getTweetDataForArticle(');
+  const domDataEnd = source.indexOf('\n// === Tooltip Container', domDataStart);
+  const tweetDataStore = new Map();
+  const quoteCard = { tagName: 'DIV' };
+  const article = {
+    tagName: 'ARTICLE',
+    getAttribute: () => null,
+    parentElement: { closest: () => null },
+    contains: (node) => node === quoteCard,
+  };
+  const quoteTime = {
+    getAttribute: (k) => (k === 'datetime' ? '2026-12-21T14:16:09.000Z' : null),
+    closest(sel) {
+      if (sel === 'article[data-testid="tweet"], article') return article;
+      if (sel.includes('div[role="link"]')) return quoteCard;
+      if (sel === 'a[href*="/status/"]') return null;
+      return null;
+    },
+  };
+  const mainTime = {
+    getAttribute: (k) => (k === 'datetime' ? '2026-12-21T16:27:23.000Z' : null),
+    closest(sel) {
+      if (sel === 'article[data-testid="tweet"], article') return article;
+      if (sel === 'a[href*="/status/"]') return { getAttribute: () => '/icycat/status/2135049504089080103' };
+      return null;
+    },
+  };
+  const analytics = {
+    getAttribute: (k) => ({
+      href: '/icycat/status/2135049504089080103/analytics',
+      'aria-label': '22 次查看',
+    }[k] ?? null),
+    closest: (sel) => (sel === 'article[data-testid="tweet"], article' ? article : null),
+  };
+  article.querySelectorAll = (selector) => {
+    if (selector === 'time[datetime]') return [quoteTime, mainTime];
+    if (selector === 'a[href*="/status/2135049504089080103/analytics"]') return [analytics];
+    if (selector === 'a[href*="/status/2135049504089080103"]') return [analytics];
+    return [];
+  };
+
+  const getTweetDataForArticle = Function(
+    'tweetDataStore',
+    `${source.slice(domDataStart, domDataEnd)}; return getTweetDataForArticle;`,
+  )(tweetDataStore);
+
+  const data = getTweetDataForArticle(article, '2135049504089080103');
+  expect(data).toMatchObject({
+    id: '2135049504089080103',
+    views: 22,
+    createdAt: '2026-12-21T16:27:23.000Z',
+  });
+});
+
+it('clears a stale velocity badge when a reused article now resolves to an uncached tweet id', () => {
+  const staleBadge = {
+    removed: false,
+    closest: () => article,
+    remove() { this.removed = true; },
+  };
+  const attrs = new Map([
+    ['data-xvm-scored', '1'],
+    ['data-xvm-scored-id', '2080000000000000000'],
+  ]);
+  const article = {
+    hasAttribute: (k) => attrs.has(k),
+    getAttribute: (k) => attrs.get(k) || null,
+    setAttribute: (k, v) => attrs.set(k, v),
+    removeAttribute: (k) => attrs.delete(k),
+    querySelectorAll: (sel) => (sel === ':scope .xvm-badge' ? [staleBadge] : []),
+  };
+  const document = {
+    querySelectorAll: () => [article],
+    createElement: () => ({ dataset: {}, addEventListener() {} }),
+  };
+  const renderBadges = Function(
+    'document',
+    'tweetDataStore',
+    'getComputedStyle',
+    `
+      const velocityThresholds = { trending: 1000, viral: 10000 };
+      const leaderboardEnabled = false;
+      const getTweetIdFromArticle = () => '2135049504089080103';
+      const getTweetDataForArticle = () => null;
+      const computeScore = () => ({ velocity: 0, score: 0 });
+      const formatVelocity = String;
+      const i18n = (key) => key;
+      const getTooltip = () => ({ contains: () => false, style: {} });
+      const hideTooltip = () => {};
+      const renderBookmarkTimelineBadges = () => {};
+      const renderBookmarkCounts = () => {};
+      const renderViewCounts = () => {};
+      const renderLeaderboard = () => {};
+      ${renderBadgesSource}
+      return renderBadges;
+    `,
+  )(document, new Map(), () => ({ display: 'block', flexDirection: 'column' }));
+
+  renderBadges();
+
+  expect(staleBadge.removed).toBe(true);
+  expect(article.hasAttribute('data-xvm-scored')).toBe(false);
+  expect(article.hasAttribute('data-xvm-scored-id')).toBe(false);
+});
+
+it('does not steal prose status links or embedded tweet links on an uncached X Article (twitterArticleReadView)', () => {
+  // Real X Article DOM shape (e.g. /icycat/article/2033096808076030044 or nested
+  // twitterArticleReadView inside /icycat/status/2033096808076030044) when freshly
+  // published (0 views, no /analytics link yet), while a tweet linked in the article
+  // body or inside an embedded simpleTweet/card.wrapper IS cached in tweetDataStore.
+  const tweetDataStore = new Map([
+    ['2032858943874281782', { views: 561907, createdAt: '2026-03-14T16:38:35.000Z' }],
+    ['2033045067880083947', { views: 88000, createdAt: '2026-03-15T04:58:10.000Z' }],
+  ]);
+
+  const richText = { tagName: 'DIV' };
+  const simpleTweet = { tagName: 'DIV' };
+  const cardWrapper = { tagName: 'DIV' };
+  const readView = {
+    tagName: 'ARTICLE',
+    getAttribute: (k) => (k === 'data-testid' ? 'twitterArticleReadView' : null),
+    contains: (node) => node === richText || node === simpleTweet || node === cardWrapper,
+    parentElement: null,
+  };
+  const proseStatusLink = {
+    getAttribute: (k) => (k === 'href' ? 'https://x.com/yan5xu/status/2032858943874281782' : null),
+    closest(sel) {
+      if (sel === 'article[data-testid="tweet"], article') return readView;
+      if (sel.includes('[data-testid="longformRichTextComponent"]')) return richText;
+      return null;
+    },
+  };
+  const embeddedCardLink = {
+    getAttribute: (k) => (k === 'href' ? '/yunbiyun/status/2033045067880083947' : null),
+    closest(sel) {
+      if (sel === 'article[data-testid="tweet"], article') return readView;
+      if (sel.includes('[data-testid="simpleTweet"]')) return simpleTweet;
+      return null;
+    },
+  };
+  const previewCardLink = {
+    getAttribute: (k) => (k === 'href' ? '/yunbiyun/status/2033045067880083947' : null),
+    closest(sel) {
+      if (sel === 'article[data-testid="tweet"], article') return readView;
+      if (sel.includes('[data-testid="card.wrapper"]')) return cardWrapper;
+      return null;
+    },
+  };
+  const coverArticleLink = {
+    getAttribute: (k) => (k === 'href' ? '/icycat/article/2033096808076030044/media/2033093819596742657' : null),
+    closest(sel) {
+      if (sel === 'article[data-testid="tweet"], article') return readView;
+      return null;
+    },
+  };
+  const proseAnalyticsLink = {
+    getAttribute: (k) => (k === 'href' ? 'https://x.com/yan5xu/status/2032858943874281782/analytics' : null),
+    closest(sel) {
+      if (sel === 'article[data-testid="tweet"], article') return readView;
+      if (sel.includes('[data-testid="longformRichTextComponent"]')) return richText;
+      return null;
+    },
+  };
+  readView.querySelectorAll = (selector) => {
+    if (selector === 'a[href*="/status/"][href*="/analytics"]') return [proseAnalyticsLink];
+    if (selector === 'a[href*="/status/"]') return [proseAnalyticsLink, proseStatusLink, embeddedCardLink, previewCardLink];
+    if (selector === 'a[href*="/article/"]') return [coverArticleLink];
+    return [];
+  };
+
+  const getTweetIdFromArticle = Function(
+    'tweetDataStore',
+    `${getTweetIdFromArticleSource}; return getTweetIdFromArticle;`,
+  )(tweetDataStore);
+
+  // Must resolve to the X Article's own id from its cover /article/<id> link,
+  // never to the linked/embedded tweet (even a pasted /analytics link) inside the article body.
+  expect(getTweetIdFromArticle(readView)).toBe('2033096808076030044');
+
+  // Even without a cover /article/ link, it must return null instead of stealing prose links.
+  readView.querySelectorAll = (selector) => {
+    if (selector === 'a[href*="/status/"][href*="/analytics"]') return [proseAnalyticsLink];
+    if (selector === 'a[href*="/status/"]') return [proseAnalyticsLink, proseStatusLink, embeddedCardLink, previewCardLink];
+    return [];
+  };
+  expect(getTweetIdFromArticle(readView)).toBeNull();
+
+  // An embedded <article data-testid="tweet"> INSIDE longformRichTextComponent / simpleTweet
+  // must still resolve its OWN id (its ancestors are outside the inner article).
+  const embeddedArticle = {
+    tagName: 'ARTICLE',
+    getAttribute: (k) => (k === 'data-testid' ? 'tweet' : null),
+    contains: () => false,
+  };
+  const embeddedOwnLink = {
+    getAttribute: (k) => (k === 'href' ? '/yan5xu/status/2032858943874281782' : null),
+    closest(sel) {
+      if (sel === 'article[data-testid="tweet"], article') return embeddedArticle;
+      if (sel.includes('[data-testid="simpleTweet"]')) return simpleTweet;
+      if (sel.includes('[data-testid="longformRichTextComponent"]')) return richText;
+      return null;
+    },
+  };
+  embeddedArticle.querySelectorAll = (selector) => {
+    if (selector === '[data-testid="User-Name"] a[href*="/status/"], .x-middot-group a[href*="/status/"]') return [embeddedOwnLink];
+    if (selector === 'a[href*="/status/"]') return [embeddedOwnLink];
+    return [];
+  };
+  expect(getTweetIdFromArticle(embeddedArticle)).toBe('2032858943874281782');
+
+  // Sibling modules must also ignore X Article rich-text / simpleTweet / card.wrapper links.
+  const cfSource = readFileSync(resolve(process.cwd(), 'src/premium/content-filter/filter.js'), 'utf8');
+  const cfStart = cfSource.indexOf('  function getTweetIdFromArticle(art)');
+  const cfEnd = cfSource.indexOf('\n  function pathStatusId(', cfStart);
+  const cfGetId = Function(`${cfSource.slice(cfStart, cfEnd)}; return getTweetIdFromArticle;`)();
+  expect(cfGetId(readView)).toBeNull();
+
+  const rfSource = readFileSync(resolve(process.cwd(), 'src/premium/rate-filter/filter.js'), 'utf8');
+  const rfStart = rfSource.indexOf('  const _artMeta = new WeakMap();');
+  const rfEnd = rfSource.indexOf('\n  function articleTweetId(', rfStart);
+  readView.closest = () => null;
+  const rfMeta = Function(`${rfSource.slice(rfStart, rfEnd)}; return articleMeta;`)();
+  expect(rfMeta(readView).tid).toBeNull();
+
+  const bmSource = readFileSync(resolve(process.cwd(), 'bookmark-menu.js'), 'utf8');
+  const bmStart = bmSource.indexOf('  function getTweetIdFromButton(btn)');
+  const bmEnd = bmSource.indexOf('\n  async function fetchFoldersDirect(', bmStart);
+  const bmGetId = Function(`${bmSource.slice(bmStart, bmEnd)}; return getTweetIdFromButton;`)();
+  expect(bmGetId({ closest: () => readView })).toBeNull();
+});
